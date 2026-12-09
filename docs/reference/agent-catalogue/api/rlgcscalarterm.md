@@ -92,7 +92,7 @@ This page records the declared API; it does not construct this class or execute 
 
 ## Source provenance
 
-- `docs/agent-catalogue-cases.json` — SHA-256 `32d37ca52c5b4560a6c4b76467e94078a73658d25343a379a904722f82be8413`
-- `scripts/generate_agent_catalogue.py` — SHA-256 `040d05273dc882d2f645ab1cac13e37e878901925ba234c67e1933b439d69c9d`
-- `src/scnsim/__init__.py` — SHA-256 `2b3523836e4152aa0a836a8df1081eaff945458a5df34adac42e08688b970438`
-- `src/scnsim/authoring/physical_values.py` — SHA-256 `507db5be4e809d6b5f848e0b138732e9fe612196c1136f1b6dce2c98880fe477`
+- `docs/agent-catalogue-cases.json` — SHA-256 `c146a25660e891e4dfa68c1a9cb5433980f8c3e5090bb25c73cfe1bcb503bb8c`
+- `scripts/generate_agent_catalogue.py` — SHA-256 `efa13ef32ced0e59aa986df08af076d810f6244ae4e8e0f26be1c800a18021b0`
+- `src/scnsim/__init__.py` — SHA-256 `a104c20953147f1fae156bebbd6a8ddf00424099db83765846a4d9a569bc6698`
+- `src/scnsim/authoring/physical_values.py` — SHA-256 `dfc514d0054f006c5189c3697827dcd0a510c2ec7657d2dedb7427639b070e79`

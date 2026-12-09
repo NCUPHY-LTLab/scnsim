@@ -74,6 +74,15 @@
       "source_ref": "docs/guides/static-capacitance.qmd"
     },
     {
+      "id": "linear-modes",
+      "kind": "guide",
+      "title": "Compute Linear Modes from a Capacitance Matrix",
+      "summary": "Binds a constant Maxwell capacitance matrix to Plan buses and reads every nonzero linear mode with node-voltage shapes on the original nodes.",
+      "status": "CONVERGING; current develop guidance",
+      "path": "resources/linear-modes.qmd",
+      "source_ref": "docs/guides/linear-modes.qmd"
+    },
+    {
       "id": "component-authoring",
       "kind": "concept",
       "title": "Component Authoring Contract",

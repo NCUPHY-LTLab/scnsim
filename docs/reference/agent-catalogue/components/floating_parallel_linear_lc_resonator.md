@@ -133,16 +133,16 @@ Only these inputs were constructed. Pin names are not proof of independent elect
 
 ## Source provenance
 
-- `docs/agent-catalogue-cases.json` — SHA-256 `32d37ca52c5b4560a6c4b76467e94078a73658d25343a379a904722f82be8413`
-- `docs/component-authoring.qmd` — SHA-256 `c6a61051d6bd15fc325ee98bf87fa40a9afe984bd117d6982c49b3a75bb3f129`
-- `scripts/generate_agent_catalogue.py` — SHA-256 `040d05273dc882d2f645ab1cac13e37e878901925ba234c67e1933b439d69c9d`
-- `src/scnsim/__init__.py` — SHA-256 `2b3523836e4152aa0a836a8df1081eaff945458a5df34adac42e08688b970438`
+- `docs/agent-catalogue-cases.json` — SHA-256 `c146a25660e891e4dfa68c1a9cb5433980f8c3e5090bb25c73cfe1bcb503bb8c`
+- `docs/component-authoring.qmd` — SHA-256 `dfdde78d0452fbf7364e587a879aa8a8641164d99496651d8d2902fb2506b183`
+- `scripts/generate_agent_catalogue.py` — SHA-256 `efa13ef32ced0e59aa986df08af076d810f6244ae4e8e0f26be1c800a18021b0`
+- `src/scnsim/__init__.py` — SHA-256 `a104c20953147f1fae156bebbd6a8ddf00424099db83765846a4d9a569bc6698`
 - `src/scnsim/authoring/assembly.py` — SHA-256 `da95087557c8a623bbb60654957fb8b43a1d68a68f1cf2c695effe0ecee87aa2`
-- `src/scnsim/authoring/catalogs.py` — SHA-256 `29563406e811d7a497e7002a667536a5d5c201fb19712c40f7477aa7cb66b582`
-- `src/scnsim/authoring/components.py` — SHA-256 `2b53329380ae89b0bc1594378b0c74ecbe533f6bb5b92e2dc1bb41f4295361c2`
+- `src/scnsim/authoring/catalogs.py` — SHA-256 `e65a5d09a7d4a2a2fbd1f20e3ea65b11b0354c6ab8d5b223a153d4debda41e9e`
+- `src/scnsim/authoring/components.py` — SHA-256 `2f09f6dc8cf0d49e0fd3d4e30dd290aad7e343fcd1926f9ea0e98a772f043338`
 - `src/scnsim/authoring/factory_context.py` — SHA-256 `2241c6d5bf9c99ccac6360f08256be2b4603b7a7b1f8bf01310bfa28bf87015b`
 - `src/scnsim/authoring/handles.py` — SHA-256 `3901a301d2c75e23ea220e6d831944a51a1e37c6e1179818471dbc87c0ba0574`
 - `src/scnsim/authoring/parameters.py` — SHA-256 `6a5a65913d18835fe1154e37e09f35e8ff75f4162fd536798e799e29cb1949bb`
-- `src/scnsim/authoring/physical_values.py` — SHA-256 `507db5be4e809d6b5f848e0b138732e9fe612196c1136f1b6dce2c98880fe477`
+- `src/scnsim/authoring/physical_values.py` — SHA-256 `dfc514d0054f006c5189c3697827dcd0a510c2ec7657d2dedb7427639b070e79`
 - `src/scnsim/authoring/provenance.py` — SHA-256 `910f7ea03f4eefea323dd578f47ff80c4c0935431341ad14c9e703dccbc68fb5`
 - `src/scnsim/authoring/snapshot.py` — SHA-256 `2a1683e0fb0fccb7ba0682ae7ea031388675bd08905e51b7987e2ae6ad1b0b54`

@@ -321,6 +321,9 @@ def generate(root, observations):
             authority = 'docs/concepts/compilation-coordinates-and-network-views.qmd'
         elif name in {'StaticCapacitanceSpec', 'StaticCapacitanceElementSpec'}:
             authority = 'docs/guides/static-capacitance.qmd'
+        elif name in {'LinearModesSpec', 'LinearModesResult', 'InMemoryLinearModesResult',
+                      'UnsupportedSingularCapacitanceForLinearModes'}:
+            authority = 'docs/contracts/linear-modes.qmd'
         elif name in {'SensitivitySpec', 'Jacobian', 'JVP', 'VJP', 'OutputCoordinate', 'SensitivityScales'}:
             authority = 'docs/guides/sensitivity.qmd'
         elif name == 'units':

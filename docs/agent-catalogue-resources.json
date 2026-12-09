@@ -489,6 +489,15 @@
       "title": "InMemoryDirectSolveResult public API"
     },
     {
+      "id": "catalogue/api/inmemorylinearmodesresult",
+      "kind": "api",
+      "path": "resources/catalogue/api/inmemorylinearmodesresult.md",
+      "source_ref": "docs/reference/agent-catalogue/api/inmemorylinearmodesresult.md",
+      "status": "Generated current public reference; construction observations are limited to declared inputs.",
+      "summary": "Public InMemoryLinearModesResult declaration, signature, members and responsibility.",
+      "title": "InMemoryLinearModesResult public API"
+    },
+    {
       "id": "catalogue/api/inmemoryoptimizationresult",
       "kind": "api",
       "path": "resources/catalogue/api/inmemoryoptimizationresult.md",
@@ -613,6 +622,24 @@
       "status": "Generated current public reference; construction observations are limited to declared inputs.",
       "summary": "Public Library declaration, signature, members and responsibility.",
       "title": "Library public API"
+    },
+    {
+      "id": "catalogue/api/linearmodesresult",
+      "kind": "api",
+      "path": "resources/catalogue/api/linearmodesresult.md",
+      "source_ref": "docs/reference/agent-catalogue/api/linearmodesresult.md",
+      "status": "Generated current public reference; construction observations are limited to declared inputs.",
+      "summary": "Public LinearModesResult declaration, signature, members and responsibility.",
+      "title": "LinearModesResult public API"
+    },
+    {
+      "id": "catalogue/api/linearmodesspec",
+      "kind": "api",
+      "path": "resources/catalogue/api/linearmodesspec.md",
+      "source_ref": "docs/reference/agent-catalogue/api/linearmodesspec.md",
+      "status": "Generated current public reference; construction observations are limited to declared inputs.",
+      "summary": "Public LinearModesSpec declaration, signature, members and responsibility.",
+      "title": "LinearModesSpec public API"
     },
     {
       "id": "catalogue/api/linediscretization",
@@ -1452,6 +1479,15 @@
       "title": "UnsupportedSingularCapacitanceForDiagonalRootV1 public API"
     },
     {
+      "id": "catalogue/api/unsupportedsingularcapacitanceforlinearmodes",
+      "kind": "api",
+      "path": "resources/catalogue/api/unsupportedsingularcapacitanceforlinearmodes.md",
+      "source_ref": "docs/reference/agent-catalogue/api/unsupportedsingularcapacitanceforlinearmodes.md",
+      "status": "Generated current public reference; construction observations are limited to declared inputs.",
+      "summary": "Public UnsupportedSingularCapacitanceForLinearModes declaration, signature, members and responsibility.",
+      "title": "UnsupportedSingularCapacitanceForLinearModes public API"
+    },
+    {
       "id": "catalogue/api/vjp",
       "kind": "api",
       "path": "resources/catalogue/api/vjp.md",
@@ -1495,6 +1531,15 @@
       "status": "Generated current public reference; construction observations are limited to declared inputs.",
       "summary": "Public WorkspaceVersioningDowngradeForbidden declaration, signature, members and responsibility.",
       "title": "WorkspaceVersioningDowngradeForbidden public API"
+    },
+    {
+      "id": "catalogue/components/capacitance_network",
+      "kind": "component",
+      "path": "resources/catalogue/components/capacitance_network.md",
+      "source_ref": "docs/reference/agent-catalogue/components/capacitance_network.md",
+      "status": "Generated current public reference; construction observations are limited to declared inputs.",
+      "summary": "Construct capacitance_network with its declared inputs and inspect actual public pins and branches.",
+      "title": "capacitance network component factory"
     },
     {
       "id": "catalogue/components/capacitor",
