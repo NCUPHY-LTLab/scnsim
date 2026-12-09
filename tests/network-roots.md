@@ -66,6 +66,6 @@ A `capacitance_network` stamps a supplied Maxwell matrix into the nodal C, and `
 
 1. Read the compiled C back through `StaticCapacitanceSpec` for a four-terminal network with a positive off-diagonal entry, a grounded terminal, two extra capacitors and an unnamed node. Every entry must equal the supplied value plus each extra capacitor once, bit for bit, in the compiled node order, with the bus labels of the mode result.
 2. Compare a single LC, two LCs coupled through a network matrix, and a floating pair joined by one inductor with a 50-digit Decimal oracle of the same binary64 primitives. Frequencies and shapes use `error/(κ ε) ≤ 100`; `κ` sums the first-order change of each eigenvalue and shape over every network entry, capacitor and inductor. The floating pair must report one zero-frequency mode.
-3. Check that Memory and Workspace results agree bit for bit, also after close and from a fresh process; that a node with no capacitance raises the same typed error in both; and that reduced Views, sweeps, resistors and unsupported matrices are refused.
+3. Check that Memory and Workspace results agree bit for bit, also after close and from a fresh process; that a node with no capacitance raises the same typed error in both; that reduced Views, sweeps, resistors and unsupported matrices are refused; and that a Plan with a network satisfies the published V2 Plan schema.
 
 Source: [`test_linear_modes.py`](test_linear_modes.py).

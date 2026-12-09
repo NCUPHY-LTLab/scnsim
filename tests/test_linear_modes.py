@@ -24,13 +24,16 @@ import sys
 from tempfile import TemporaryDirectory
 import unittest
 
+from jsonschema import Draft202012Validator
 import numpy as np
+from referencing import Registry, Resource
 
 from scnsim import (CircuitPlan, CircuitRun, InMemoryLinearModesResult, LinearModesResult,
                     LinearModesSpec, ParameterDefinitions, ParameterSpace, ParameterSpec,
                     ReductionPipeline, RuntimePreparationError, SCNSimValidationError,
                     SensitivitySpec, StaticCapacitanceSpec,
                     UnsupportedSingularCapacitanceForLinearModes, components, units as u)
+from scnsim.authoring.identity import canonical_plan_snapshot
 from scnsim.numeric_encoding import array_from_record
 from tests.analytic_conditions import CA, CB, CM, LA, LB, assert_forward
 
@@ -302,6 +305,22 @@ class CapacitanceNetworkTests(unittest.TestCase):
                 components.capacitance_network(id="bad", terminals=("a", "b"), **arguments)
         with self.assertRaises(ValueError):
             components.capacitance_network(id="bad", terminals=("a", "a"), matrix=np.eye(2) * u.fF)
+
+    def test_plan_with_a_network_satisfies_the_published_v2_plan_schema(self):
+        schemas = Path(__file__).parents[1] / "src" / "scnsim" / "_schemas"
+        common = json.loads((schemas / "identity-common.schema.json").read_text(encoding="utf-8"))
+        v2 = json.loads((schemas / "identity-v2.schema.json").read_text(encoding="utf-8"))
+        # identity-v2 names identity-common by its file name.
+        registry = Registry().with_resources([
+            (common["$id"], Resource.from_contents(common)),
+            ("identity-common.schema.json", Resource.from_contents(common)),
+            (v2["$id"], Resource.from_contents(v2)),
+        ])
+        validator = Draft202012Validator({"$ref": v2["$id"] + "#/$defs/plan"}, registry=registry)
+        for plan in (_network_plan(), _coupled_plan()):
+            document = dict(canonical_plan_snapshot(plan._capture_authoring_snapshot()), schema="scnsim.plan")
+            with self.subTest(plan=document["plan_id"]):
+                self.assertEqual([error.message for error in validator.iter_errors(document)], [])
 
     def test_schematic_refuses_a_capacitance_network(self):
         with self.assertRaises(SCNSimValidationError) as caught:

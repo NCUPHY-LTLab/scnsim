@@ -887,6 +887,32 @@
         { "if": { "properties": { "si_unit": { "const": "farad / meter" } }, "required": ["si_unit"] }, "then": { "properties": { "dimensionality": { "const": "capacitance_per_length" } } } }
       ]
     },
+    "capacitanceMatrix": {
+      "description": "One constant lumped Maxwell capacitance matrix in farads; squareness, cardinality and exact symmetry are checked semantically.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "shape", "values_f64", "si_unit", "dimensionality"],
+      "properties": {
+        "type": { "const": "quantity_matrix_f64" },
+        "shape": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "prefixItems": [
+            { "type": "integer", "minimum": 2 },
+            { "type": "integer", "minimum": 2 }
+          ],
+          "items": false
+        },
+        "values_f64": {
+          "type": "array",
+          "minItems": 4,
+          "items": { "$ref": "#/$defs/f64" }
+        },
+        "si_unit": { "const": "farad" },
+        "dimensionality": { "const": "capacitance" }
+      }
+    },
     "rlgcSource": {
       "oneOf": [
         {
