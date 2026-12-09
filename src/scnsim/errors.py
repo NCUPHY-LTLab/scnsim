@@ -171,6 +171,12 @@ class UnsupportedSingularCapacitanceForDiagonalRootV1(SCNSimCapabilityError):
     kind = "unsupported_singular_capacitance_for_diagonal_root_v1"
 
 
+class UnsupportedSingularCapacitanceForLinearModes(SCNSimCapabilityError):
+    """Linear modes need a positive-definite nodal C; its Cholesky factor failed."""
+
+    kind = "unsupported_singular_capacitance_for_linear_modes"
+
+
 class EliminatedBlockSolveFailure(SCNSimExecutionError):
     """The eliminated coordinate block could not be solved with required residual."""
 

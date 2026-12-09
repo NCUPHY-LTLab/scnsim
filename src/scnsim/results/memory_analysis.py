@@ -29,7 +29,11 @@ from ..visualization.presentation import Theme
 from .base import LineDiscretization, MatrixFamilyResult, MatrixView, Result, _fresh_quantity_attribute, _sha256
 from .derived import TraceResult
 from .factory import _MEMORY_RESULT_TOKEN, _verified_result
-from .matrix import OperatorPointResult, ScatteringMatrixResult, _unsupported_static_presentation
+from .modes import linear_mode_fields
+from .matrix import (
+    OperatorPointResult, ScatteringMatrixResult, _unsupported_modes_presentation,
+    _unsupported_static_presentation,
+)
 from .memory_optimization import _parameter_set
 
 if TYPE_CHECKING:
@@ -558,6 +562,23 @@ class InMemoryStaticCapacitanceElementResult(InMemoryAnalysisResult):
         unavailable("InMemoryStaticCapacitanceElementResult construction")
 
 
+@dataclass(frozen=True, slots=True)
+class InMemoryLinearModesResult(InMemoryAnalysisResult):
+    """Detached linear modes; the same public values as ``LinearModesResult``."""
+
+    shapes: Quantity | None = None
+    residuals: Quantity | None = None
+    zero_frequency_count: int = 0
+    nodes: tuple[str, ...] = ()
+    node_ids: tuple[str, ...] = ()
+    reference: str = "ground"
+    _quantity_fields = InMemoryAnalysisResult._quantity_fields | frozenset({"shapes", "residuals"})
+    plot = show = add_to = _unsupported_modes_presentation
+
+    def __init__(self) -> None:
+        unavailable("InMemoryLinearModesResult construction")
+
+
 def _allowed_projections(kind: str) -> tuple[str, ...]:
     return {
         "diagonal_root": ("frequency", "linewidth"),
@@ -647,8 +668,16 @@ def _evaluation_result(
     affine_rows = record_document(raw.evidence_bytes).get("affine_evidence")
     if affine_rows:
         fields["evidence"] = {"affine_evidence": decode_record(affine_rows)}
+    if raw.failure is not None and kind == "linear_modes":
+        # Issue 63 rule for new results: a failed single call raises its typed
+        # error in Memory as in a Workspace, with the same failure evidence.
+        raise numerical_error(raw.failure)
     if raw.failure is None:
-        if kind in {"static_capacitance", "static_capacitance_element"}:
+        if kind == "linear_modes":
+            evidence = decode_record(record_document(raw.evidence_bytes))
+            fields.update(evidence=evidence, **linear_mode_fields(
+                raw.mode_frequencies_hz, raw.mode_shapes, raw.mode_residuals, evidence))
+        elif kind in {"static_capacitance", "static_capacitance_element"}:
             evidence = decode_record(record_document(raw.evidence_bytes))
             fields.update(evidence=evidence, zero_charge=tuple(evidence["zero_charge"]))
             value = units.registry.Quantity(raw.capacitance_values, "farad")
@@ -773,7 +802,8 @@ def _evaluation_result(
         else:
             raise ValueError(f"unsupported in-memory analysis Spec type: {kind}")
     result_type = {"static_capacitance": InMemoryStaticCapacitanceResult,
-                   "static_capacitance_element": InMemoryStaticCapacitanceElementResult}.get(kind, InMemoryAnalysisResult)
+                   "static_capacitance_element": InMemoryStaticCapacitanceElementResult,
+                   "linear_modes": InMemoryLinearModesResult}.get(kind, InMemoryAnalysisResult)
     if raw.failure is not None and kind in {"static_capacitance", "static_capacitance_element"}:
         # Failure facts remain readable; no failed numerical placeholder is usable.
         fields.update(evidence=decode_record(record_document(raw.failure.evidence_bytes)),
@@ -912,6 +942,7 @@ def attach_memory_analysis_benchmark(result, benchmark: InMemoryBenchmarkResult)
     if type(result) not in {
         InMemoryAnalysisResult, InMemoryParameterSweepResult,
         InMemoryStaticCapacitanceResult, InMemoryStaticCapacitanceElementResult,
+        InMemoryLinearModesResult,
     }:
         raise TypeError("benchmark can be attached only to an in-memory analysis Result")
     if not isinstance(benchmark, InMemoryBenchmarkResult):

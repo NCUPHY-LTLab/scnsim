@@ -79,6 +79,7 @@ from .results import (
     OperatorResult,
     StaticCapacitanceResult,
     StaticCapacitanceElementResult,
+    LinearModesResult,
     OptimizationResult,
     ParameterSweepResult,
     SensitivityResult,
@@ -94,6 +95,7 @@ from .specs import (
     OperatorSpec,
     StaticCapacitanceSpec,
     StaticCapacitanceElementSpec,
+    LinearModesSpec,
     OptimizationSpec,
     CMAESSpec,
     SensitivitySpec,
@@ -436,6 +438,7 @@ class CircuitRun:
             DirectSolveSpec, DiagonalRootSpec, OperatorElementRootSpec,
             HybridizedPoleSpec, TransferZeroSpec, ResidueNormalizedCouplingSpec,
             ResponseElementSpec, OperatorSpec, StaticCapacitanceSpec, StaticCapacitanceElementSpec,
+            LinearModesSpec,
         )
         quantities = (selector.spec for objective in spec.objectives
                       for selector in _quantity_selectors(objective.quantity)) if isinstance(spec, OptimizationSpec) else (spec,)
@@ -573,6 +576,11 @@ class CircuitRun:
                  parameters: ParameterSet | None = None,
                  precision: str | None = None, timing: str | None = None) -> StaticCapacitanceElementResult: ...
 
+    @overload
+    def evaluate(self, ref: NetworkViewRef, spec: LinearModesSpec, *,
+                 parameters: ParameterSet | None = None,
+                 precision: str | None = None, timing: str | None = None) -> LinearModesResult: ...
+
     @run_activity
     def evaluate(
         self,
@@ -585,7 +593,8 @@ class CircuitRun:
         | ResponseElementSpec
         | OperatorSpec
         | StaticCapacitanceSpec
-        | StaticCapacitanceElementSpec,
+        | StaticCapacitanceElementSpec
+        | LinearModesSpec,
         *,
         parameters: ParameterSet | ParameterSpace | None = None,
         precision: str | None = None,
@@ -597,6 +606,7 @@ class CircuitRun:
         | OperatorResult
         | StaticCapacitanceResult
         | StaticCapacitanceElementResult
+        | LinearModesResult
         | ParameterSweepResult
         | InMemoryAnalysisResult
         | InMemoryParameterSweepResult
@@ -604,6 +614,8 @@ class CircuitRun:
         """Evaluate one typed Direct quantity without an unrelated sweep."""
         if isinstance(spec, (StaticCapacitanceSpec, StaticCapacitanceElementSpec)) and isinstance(parameters, ParameterSpace):
             raise RuntimePreparationError("Static capacitance currently supports a single ParameterSet", stage="preflight")
+        if isinstance(spec, LinearModesSpec) and isinstance(parameters, ParameterSpace):
+            raise RuntimePreparationError("LinearModesSpec supports a single ParameterSet", stage="preflight")
         started_ns = perf_counter_ns()
         if self._storage == "memory":
             return self._analyze_memory("evaluate_direct", ref, spec, parameters=parameters,
@@ -1037,6 +1049,7 @@ class CircuitRun:
         | OperatorSpec
         | StaticCapacitanceSpec
         | StaticCapacitanceElementSpec
+        | LinearModesSpec
         | OptimizationSpec
         | None = None,
         *,
@@ -1052,6 +1065,7 @@ class CircuitRun:
         | OperatorResult
         | StaticCapacitanceResult
         | StaticCapacitanceElementResult
+        | LinearModesResult
         | OptimizationResult
         | ParameterSweepResult
         | SensitivityResult
@@ -1096,6 +1110,7 @@ class CircuitRun:
                 OperatorSpec,
                 StaticCapacitanceSpec,
                 StaticCapacitanceElementSpec,
+                LinearModesSpec,
             ),
         ):
             operation = "evaluate_direct"
@@ -1159,6 +1174,7 @@ class CircuitRun:
                 OperatorSpec,
                 StaticCapacitanceSpec,
                 StaticCapacitanceElementSpec,
+                LinearModesSpec,
                 OptimizationSpec,
             ),
         ):
@@ -1179,6 +1195,7 @@ class CircuitRun:
                     OperatorSpec,
                     StaticCapacitanceSpec,
                     StaticCapacitanceElementSpec,
+                    LinearModesSpec,
                 ),
             )
             else "optimize_direct"
@@ -1487,7 +1504,7 @@ class CircuitRun:
                 if trace.input_mode or trace.output_mode:
                     raise ValueError("Direct traces require empty mode tuples")
             return
-        if isinstance(spec, (DiagonalRootSpec, OperatorElementRootSpec, HybridizedPoleSpec, TransferZeroSpec, ResidueNormalizedCouplingSpec, ResponseElementSpec, OperatorSpec, StaticCapacitanceSpec, StaticCapacitanceElementSpec)):
+        if isinstance(spec, (DiagonalRootSpec, OperatorElementRootSpec, HybridizedPoleSpec, TransferZeroSpec, ResidueNormalizedCouplingSpec, ResponseElementSpec, OperatorSpec, StaticCapacitanceSpec, StaticCapacitanceElementSpec, LinearModesSpec)):
             self._validate_direct_quantity_spec(operation, ref, spec)
             return
         active = {
@@ -1529,6 +1546,9 @@ class CircuitRun:
     ) -> None:
         """Apply the selected-View contract shared by evaluate and CMA selectors."""
 
+        if isinstance(spec, LinearModesSpec):
+            self._validate_linear_modes(operation, ref)
+            return
         if isinstance(spec, (StaticCapacitanceSpec, StaticCapacitanceElementSpec)):
             # View binding owns public-coordinate retention and PTC lineage.
             # An element binds after the same compiled static partition; full
@@ -1592,6 +1612,22 @@ class CircuitRun:
         # Driven-PTC authorization is decided by Julia preflight after exact
         # oriented source-vector accumulation.  Comparing declaration scalars
         # here would reject valid cancellation across distinct logical Ports.
+
+    def _validate_linear_modes(self, operation: str, ref: NetworkViewRef) -> None:
+        """Admit the original View of a lossless lumped Plan, before any attempt."""
+        lineage = ref._lineage
+        evidence = {"type": "failure_evidence", "operation": operation, "context_kind": "linear_modes"}
+        if ref._retained or lineage["ptc"] is not None or lineage["transforms"] or lineage["retain"] is not None:
+            raise SCNSimValidationError(
+                "LinearModesSpec requires the original View; ptc, transform_pair and retain are not supported",
+                stage="preflight", evidence=evidence)
+        unsupported = sorted({leaf["model"] for leaf in self._plan_document["physical_leaves"]
+                              if leaf["model"] in ("resistor", "transmission_line")})
+        if unsupported:
+            raise SCNSimValidationError(
+                "LinearModesSpec supports lossless lumped Plans only; "
+                "resistors and transmission lines are not supported",
+                stage="preflight", evidence={**evidence, "models": unsupported})
 
     def _trace_request_channel(self, ref: NetworkViewRef, value: str) -> str:
         """Normalize one trace name into the exact final View namespace."""
@@ -1836,6 +1872,8 @@ class CircuitRun:
 
         if isinstance(spec, (StaticCapacitanceSpec, StaticCapacitanceElementSpec)) and isinstance(parameters, ParameterSpace):
             raise RuntimePreparationError("Static capacitance currently supports a single ParameterSet", stage="preflight")
+        if isinstance(spec, LinearModesSpec) and isinstance(parameters, ParameterSpace):
+            raise RuntimePreparationError("LinearModesSpec supports a single ParameterSet", stage="preflight")
         if isinstance(spec, OptimizationSpec) and selector_views is None:
             ref, selector_views = self._optimization_views(spec, default_ref=ref)
         self._validate_direct_request(

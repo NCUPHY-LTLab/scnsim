@@ -203,9 +203,10 @@ class InMemoryAnalysisSink:
     def __init__(self, request):
         # Static C has no frequency work or RF Sweep sink. It uses the same
         # checked whole-point producer and this existing detached record owner.
-        if request['spec']['type'] in ('static_capacitance', 'static_capacitance_element'):
+        # Linear modes are the same kind of whole-point, frequency-free leaf.
+        if request['spec']['type'] in ('static_capacitance', 'static_capacitance_element', 'linear_modes'):
             if request['parameter_source']['kind'] != 'point':
-                raise TypeError('Static capacitance memory analysis requires one point')
+                raise TypeError('Static capacitance and linear-mode memory analysis require one point')
             self.domain = 'point'
         self.request = request
         self.metadata = None

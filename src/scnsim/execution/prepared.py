@@ -33,6 +33,7 @@ from ..specs import (
     OperatorSpec,
     StaticCapacitanceSpec,
     StaticCapacitanceElementSpec,
+    LinearModesSpec,
     OptimizationSpec,
     CMAESSpec,
     LBFGSBSpec,
@@ -313,7 +314,7 @@ def _quantity_coordinates(
         return spec.input_coordinate, spec.output_coordinate
     if isinstance(spec, StaticCapacitanceElementSpec):
         return spec.row, spec.column
-    if isinstance(spec, StaticCapacitanceSpec):
+    if isinstance(spec, (StaticCapacitanceSpec, LinearModesSpec)):
         return ()
     if isinstance(spec, OperatorSpec):
         return ()
@@ -461,7 +462,8 @@ def _encode_direct_quantity(
     | ResponseElementSpec
     | OperatorSpec
     | StaticCapacitanceSpec
-    | StaticCapacitanceElementSpec,
+    | StaticCapacitanceElementSpec
+    | LinearModesSpec,
     *,
     coordinate_bindings: Mapping[tuple[str, str], str],
 ) -> dict[str, object]:
@@ -530,6 +532,8 @@ def _encode_direct_quantity(
                           row=_bound_coordinate_id(spec.row, coordinate_bindings),
                           column=_bound_coordinate_id(spec.column, coordinate_bindings))
         return record
+    if isinstance(spec, LinearModesSpec):
+        return dict(spec._canonical_record())
     if isinstance(spec, OperatorSpec):
         return {"type": "operator", "frequencies": _frequency_grid(spec.frequencies)}
     raise TypeError("unsupported Direct quantity Spec")
@@ -742,6 +746,7 @@ def _encode_spec(
             OperatorSpec,
             StaticCapacitanceSpec,
             StaticCapacitanceElementSpec,
+            LinearModesSpec,
         ),
     ):
         return _encode_direct_quantity(spec, coordinate_bindings=coordinate_bindings)

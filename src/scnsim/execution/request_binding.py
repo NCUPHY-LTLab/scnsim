@@ -19,6 +19,7 @@ from ..specs import (
     OperatorSpec,
     StaticCapacitanceSpec,
     StaticCapacitanceElementSpec,
+    LinearModesSpec,
     OptimizationSpec,
     SensitivitySpec,
     JVP,
@@ -356,7 +357,7 @@ def source_units(
             add(_source_unit_identity(scope="request_spec", parameter_id="transfer_zero", field="anchor"), spec.anchor, "hertz")
         elif isinstance(spec, ResponseElementSpec):
             add(_source_unit_identity(scope="request_spec", parameter_id="response_element", field="frequency"), spec.frequency, "hertz")
-        elif isinstance(spec, (StaticCapacitanceSpec, StaticCapacitanceElementSpec)):
+        elif isinstance(spec, (StaticCapacitanceSpec, StaticCapacitanceElementSpec, LinearModesSpec)):
             pass  # Coordinate-only declaration introduces no frequency/source unit.
         elif isinstance(spec, OperatorSpec):
             add(_source_unit_identity(scope="request_spec", parameter_id="operator", field="frequencies"), spec.frequencies, "hertz")

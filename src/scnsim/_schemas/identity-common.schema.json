@@ -1187,6 +1187,7 @@
     },
     "staticCapacitanceSpec": {"type": "object", "additionalProperties": false, "required": ["type"], "properties": {"type": {"const": "static_capacitance"}}},
     "staticCapacitanceElementSpec": {"type": "object", "additionalProperties": false, "required": ["type", "row", "column"], "properties": {"type": {"const": "static_capacitance_element"}, "row": {"$ref": "#/$defs/identifier"}, "column": {"$ref": "#/$defs/identifier"}}},
+    "linearModesSpec": {"type": "object", "additionalProperties": false, "required": ["type"], "properties": {"type": {"const": "linear_modes"}}},
     "directEvaluationSpec": {
       "oneOf": [
         { "$ref": "#/$defs/diagonalRootSpec" },
@@ -1197,7 +1198,8 @@
         { "$ref": "#/$defs/responseElementSpec" },
         { "$ref": "#/$defs/operatorSpec" },
         { "$ref": "#/$defs/staticCapacitanceSpec" },
-        { "$ref": "#/$defs/staticCapacitanceElementSpec" }
+        { "$ref": "#/$defs/staticCapacitanceElementSpec" },
+        { "$ref": "#/$defs/linearModesSpec" }
       ]
     },
     "quantitySum": {

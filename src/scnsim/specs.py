@@ -782,6 +782,20 @@ class StaticCapacitanceElementSpec:
                 "column": _coordinate_id(self.column)}
 
 
+@dataclass(frozen=True, slots=True)
+class LinearModesSpec:
+    """Every linear mode of a lossless lumped circuit on its full node basis.
+
+    Solves ``K v = ω² C v`` with ``C`` the compiled nodal capacitance and ``K``
+    the nodal inverse inductance, both relative to ground. Only the original
+    View, one ParameterSet, and a Plan without resistors or transmission lines
+    are accepted; nothing is swept, differentiated or optimized.
+    """
+
+    def _canonical_record(self) -> Mapping[str, object]:
+        return {"type": "linear_modes"}
+
+
 class OptimizationDomain(str, Enum):
     UNBOUNDED = "UNBOUNDED"
     NONNEGATIVE = "NONNEGATIVE"

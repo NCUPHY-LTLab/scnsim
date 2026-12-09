@@ -13,12 +13,12 @@ import hashlib
 import numpy as np
 
 from ..canonical import canonical_json_bytes, float64_from_hex
-from .compiler import parameter_key
+from .compiler import inductive_island_count, node_labels, parameter_key
 from .mesh import quantity
 from .program import MeshPlan
 from .model_program import compile_model_program, plan_mesh
 from .view_program import compile_view_program
-from ..numerics.program_models import ObservableDescriptor, ProgramInputs
+from ..numerics.program_models import FREQUENCY_FREE_KINDS, ObservableDescriptor, ProgramInputs
 from .physical_layout import PhysicalLayout
 
 
@@ -175,7 +175,7 @@ class QuantityProgram:
         reference = np.asarray(model.port_resistance, dtype=rd)
         # Probe compensation changes the physical load mask, not the declared
         # logical Port reference resistance used for normalization.
-        static_only = tuple(not any(item.view_index == index and not item.kind.startswith('static_capacitance')
+        static_only = tuple(not any(item.view_index == index and item.kind not in FREQUENCY_FREE_KINDS
                                     for item in self.program.observables)
                             for index in range(len(self.program.views)))
         views = tuple(dict(view_index=index, lineage=(dict(declaration=json.loads(view.declaration_bytes),
@@ -327,6 +327,7 @@ def compile_quantity_program(plan_document, quantity_declarations, parameter_set
         indices, branches, projection = (), (), node.get('projection')
         dependencies, frequency_mode = (), None
         zero_charge_indices, retained_indices = (), ()
+        zero_mode_count = 0
         coordinates = view.terminal_ids
         if kind in ('static_capacitance_projection', 'static_capacitance_element_projection'):
             descriptor_kind = spec['type']
@@ -341,6 +342,17 @@ def compile_quantity_program(plan_document, quantity_declarations, parameter_set
             else:
                 indices = (coordinates.index(spec['row']), coordinates.index(spec['column']))
                 shape = ()
+        elif kind == 'linear_modes_projection':
+            # Runtime preflight admits only the original View: its node basis
+            # is the compiled model's, with no retained or transformed axis.
+            if view.retained or tuple(view.node_ids) != tuple(model.node_ids) or not view.node_ids:
+                raise ValueError('LinearModes requires the original View of a Plan with ungrounded nodes')
+            descriptor_kind = 'linear_modes'
+            retained_indices = tuple(range(len(view.node_ids)))
+            coordinates = tuple(view.node_ids)
+            zero_mode_count = inductive_island_count(plan_document, coordinates)
+            grid, unit, complex_output = (), 'dimensionless', False
+            shape = (len(coordinates) + 2, len(coordinates))
         elif kind == 'matrix_projection':
             family = projection
             grid = _frequency_grid(spec['frequencies'])
@@ -401,11 +413,14 @@ def compile_quantity_program(plan_document, quantity_declarations, parameter_set
                 ('output_coordinate', view.terminal_ids), ('input_coordinate', view.terminal_ids)) if shape else ()
         if descriptor_kind.startswith('static_capacitance'):
             axes = (('row_coordinate', coordinates), ('column_coordinate', coordinates)) if shape else ()
+        if descriptor_kind == 'linear_modes':
+            axes = (('packed_row', tuple(('eigenvalue', 'residual', *coordinates))), ('mode', tuple(map(str, range(len(coordinates))))))
         descriptors.append(ObservableDescriptor(descriptor_kind, view_index, (start, len(frequencies)),
                                                 indices=indices, branch_indices=branches, projection=projection,
                                                 quantity_key=key, si_unit=unit, axes=axes,
                                                 dependency_indices=dependencies, frequency_mode=frequency_mode,
-                                                zero_charge_indices=zero_charge_indices, retained_indices=retained_indices))
+                                                zero_charge_indices=zero_charge_indices, retained_indices=retained_indices,
+                                                zero_mode_count=zero_mode_count))
         raw_unit = 'radian / second' if branches or descriptor_kind == 'residue_coupling' else unit
         locator = ({'kind': 'branch_results', 'start_index': branches[0]} if branches else
                    {'kind': 'quantity_results', 'observable_index': index} if descriptor_kind == 'residue_coupling' else
@@ -422,7 +437,10 @@ def compile_quantity_program(plan_document, quantity_declarations, parameter_set
                 'original_coordinate_order': list(model.node_ids),
                 'coordinate_transform_locator': {'kind': 'static_facts', 'observable_index': index},
                 'finite_mesh': json.loads(mesh_plan.derivation_bytes)}
-               if descriptor_kind.startswith('static_capacitance') else {})}))
+               if descriptor_kind.startswith('static_capacitance') else {}),
+            **({'node_ids': list(coordinates), 'nodes': list(node_labels(plan_document, coordinates)),
+                'zero_frequency_count': zero_mode_count, 'reference': 'ground'}
+               if descriptor_kind == 'linear_modes' else {})}))
         return index, unit, shape, complex_output, coordinates, axes
 
     for key, encoded in declarations:

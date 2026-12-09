@@ -37,8 +37,10 @@ from .matrix import (
     OperatorResult,
     StaticCapacitanceResult,
     StaticCapacitanceElementResult,
+    LinearModesResult,
     ScatteringMatrixResult,
 )
+from .modes import linear_mode_fields
 from .lazy_direct import DirectTraceMapping
 from .optimization_projection import decode_staged_optimization
 from .sweep import _parameter_sweep_result, _point_accessor, _point_outcome
@@ -163,6 +165,12 @@ def _point_result(identity, record, request):
     kind = request["spec"]["type"]
     grid = _discretization(record.get("discretization"))
     presentation = _presentation(record, request)
+    if kind == "linear_modes":
+        evidence = _quantity_evidence(record, request)
+        values = linear_mode_fields(*(_numeric_array(record, name) for name in (
+            "mode_frequencies_hz", "mode_shapes", "mode_residuals")), evidence)
+        return _verified_result(LinearModesResult, identity=identity, discretization=grid,
+                                evidence=evidence, **values)
     if kind in {"static_capacitance", "static_capacitance_element"}:
         evidence = _quantity_evidence(record, request)
         axes = {name: tuple(evidence[name]) for name in ("row_coordinates", "column_coordinates", "zero_charge")}

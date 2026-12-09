@@ -310,3 +310,37 @@ class StaticCapacitanceElementResult(AnalysisResult):
 
     def __getattribute__(self, name: str) -> object:
         return _fresh_quantity_attribute(self, name)
+
+
+def _unsupported_modes_presentation(self, *args, **kwargs):
+    """Linear modes expose detached arrays and node labels, not a plot route."""
+    raise TypeError("Linear-mode presentation is unsupported; read frequencies, shapes and nodes")
+
+
+@dataclass(frozen=True, slots=True)
+class LinearModesResult(AnalysisResult):
+    """Every nonzero linear mode of a lossless lumped circuit, on its node basis.
+
+    ``frequencies`` (Hz) ascend. Column ``k`` of ``shapes`` is the node-voltage
+    shape of mode ``k`` relative to ground, one row per entry of ``nodes``,
+    scaled so that ``vᵀ C v = 1 J`` and signed so that its largest-magnitude
+    component is positive. ``residuals`` are the per-mode backward errors of
+    ``K v = ω² C v``, reported as evidence without a threshold.
+    """
+
+    frequencies: Quantity
+    shapes: Quantity
+    residuals: Quantity
+    zero_frequency_count: int
+    nodes: tuple[str, ...]
+    node_ids: tuple[str, ...]
+    reference: str
+    evidence: Mapping[str, object]
+    _quantity_fields = frozenset({"frequencies", "shapes", "residuals"})
+    plot = show = add_to = _unsupported_modes_presentation
+
+    def __init__(self) -> None:
+        unavailable("LinearModesResult construction")
+
+    def __getattribute__(self, name: str) -> object:
+        return _fresh_quantity_attribute(self, name)

@@ -18,6 +18,8 @@ def quantity_declarations(spec, view):
         selector, projection = 'static_capacitance_projection', 'matrix'
     elif kind == 'static_capacitance_element':
         selector, projection = 'static_capacitance_element_projection', 'value'
+    elif kind == 'linear_modes':
+        selector, projection = 'linear_modes_projection', 'modes'
     elif kind == 'operator':
         selector, projection = 'operator_projection', 'matrix'
     elif kind == 'response_element':

@@ -221,6 +221,10 @@ def capture_schematic(plan: object, spec: object, parameters: object | None) -> 
     semantic = point.snapshot.semantic_record
     if semantic.get("schema") != "scnsim.authoring_snapshot" or semantic.get("schema_version") != 2:
         raise _fail("schematic preparation requires normalized authoring snapshot version 2")
+    networks = [leaf["path"] for leaf in semantic["physical_leaves"] if leaf["model"] == "capacitance_network"]
+    if networks:
+        # An N-terminal Maxwell matrix has no native schematic symbol yet.
+        raise _fail("schematics do not draw a capacitance_network component", paths=networks)
 
     digests = canonical_diagram_digests(point.snapshot)
     parameters_sha = canonical_parameters_sha256(point.parameter_record)

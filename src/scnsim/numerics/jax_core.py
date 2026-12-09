@@ -25,6 +25,8 @@ FAILURES = {
     13: ('root_slope_unresolved', 'slope_certificate'),
     14: ('numerical_resolution_unresolved', 'newton'),
     15: ('direct_response_formation', 'dut_voltage_constraint'),
+    16: ('unsupported_singular_capacitance_for_linear_modes', 'linear_modes_capacitance_factor'),
+    17: ('numerical_resolution_unresolved', 'linear_modes_spectrum'),
 }
 
 

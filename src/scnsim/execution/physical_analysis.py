@@ -432,7 +432,8 @@ _ROOT_TYPES = frozenset(('diagonal_root', 'operator_element_root', 'hybridized_p
 _NUMERICAL_FAILURES = frozenset(('direct_response_formation', 'port_realizability',
                                 'eliminated_block_solve_failure', 'root_slope_unresolved',
                                 'numerical_resolution_unresolved',
-                                'unsupported_singular_capacitance_for_diagonal_root_v1'))
+                                'unsupported_singular_capacitance_for_diagonal_root_v1',
+                                'unsupported_singular_capacitance_for_linear_modes'))
 
 
 def point_identity(point):
@@ -467,7 +468,28 @@ def program_evidence(outcome, context):
         locator = context['coordinate_transform_locator']
         weights = _auxiliary_by_ordinal(outcome.aux.static_facts)[locator['observable_index']]
         facts['coordinate_transform'] = tuple(tuple(np.asarray(value) for value in pair) for pair in weights)
+    if 'zero_frequency_count' in context:
+        facts.update({key: context[key] for key in _LINEAR_MODE_CONTEXT})
     return evidence_bytes(facts)
+
+
+_LINEAR_MODE_CONTEXT = ('node_ids', 'nodes', 'zero_frequency_count', 'reference')
+
+
+def linear_mode_body(identity, packed, zero_count, outcome, context):
+    """Split the packed eigen leaf into public mode arrays and zero-mode evidence.
+
+    Rows are eigenvalues (rad²/s², ascending), backward errors, then node-by-mode
+    shapes. The structural zero-mode count, not a magnitude test, selects the
+    leading zero-frequency columns; they are kept as evidence only.
+    """
+    eigenvalues, residuals, shapes = packed[0], packed[1], packed[2:]
+    facts = record_document(program_evidence(outcome, context))
+    facts.update(zero_mode_eigenvalues_rad2_s2=array_record(eigenvalues[:zero_count], exact_dtype=True),
+                 zero_mode_residuals=array_record(residuals[:zero_count], exact_dtype=True))
+    return EvaluationResult(identity, mode_frequencies_hz=np.sqrt(eigenvalues[zero_count:]) / (2 * np.pi),
+                            mode_shapes=shapes[:, zero_count:], mode_residuals=residuals[zero_count:],
+                            evidence_bytes=record_bytes(facts))
 
 
 def point_contexts(program, inputs):
@@ -484,6 +506,8 @@ def point_contexts(program, inputs):
         **({key: observables[row['observable_index']][key] for key in ('row_coordinates', 'column_coordinates', 'zero_charge',
              'coordinate_order', 'original_coordinate_order', 'coordinate_transform_locator', 'finite_mesh')}
            if observables[row['observable_index']]['kind'].startswith('static_capacitance') else {}),
+        **({key: observables[row['observable_index']][key] for key in _LINEAR_MODE_CONTEXT}
+           if observables[row['observable_index']]['kind'] == 'linear_modes' else {}),
     } for row in metadata['observables']}
 
 
@@ -507,6 +531,10 @@ def project_primal_bodies(program, outcome, inputs, *, ephemeral=False):
             result = replace(quantities[locator['observable_index']], id=identity)
         else:
             raw = np.asarray(outcome.aux.observable_raw_values[locator['observable_index']])
+            if row['kind'] == 'linear_modes':
+                bodies[index] = linear_mode_body(identity, raw, row['zero_frequency_count'],
+                                                 outcome, contexts[index])
+                continue
             field = (row['kind'] if row['kind'] in ('S', 'Y', 'Z') else
                      'operator_values' if row['kind'] == 'operator' else
                      'capacitance_values' if row['kind'].startswith('static_capacitance') else 'response_value')

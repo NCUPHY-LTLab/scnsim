@@ -11,7 +11,7 @@ import numpy as np
 
 from ..units import Quantity, registry
 from .handles import _physical_inductive_branch
-from .physical_values import RLGC, quantity_record
+from .physical_values import RLGC, CapacitanceMatrix, quantity_record
 from .snapshot import AuthoringSnapshot, freeze
 
 
@@ -242,6 +242,17 @@ def capture_authoring_snapshot(plan) -> AuthoringSnapshot:
                                     "extraction_frequency": "hertz",
                                 }[rlgc_field],
                             )
+                    elif isinstance(base, CapacitanceMatrix):
+                        source(
+                            _source_unit_identity(
+                                scope="plan_parameter",
+                                component_path=path,
+                                parameter_id=k,
+                                field="baseline",
+                            ),
+                            base.source,
+                            u,
+                        )
                     elif b["kind"] != "affine":
                         source_value = base
                         if r is not None and r._source_unit is not None:

@@ -15,6 +15,7 @@ from .matrix import (
     DiagonalRootResult, DirectQuantityResult, DirectSolveResult,
     OperatorElementRootResult, OperatorPointResult, OperatorResult,
     ReconciliationEvidence, StaticCapacitanceResult, StaticCapacitanceElementResult,
+    LinearModesResult,
 )
 from .optimization import OptimizationBest, OptimizationResult, OptimizationStage
 from .sensitivity import (
@@ -183,6 +184,7 @@ def _is_verified_analysis_result(value: object) -> bool:
             OperatorResult,
             StaticCapacitanceResult,
             StaticCapacitanceElementResult,
+            LinearModesResult,
             OptimizationResult,
             SensitivityResult,
             ParameterSweepResult,

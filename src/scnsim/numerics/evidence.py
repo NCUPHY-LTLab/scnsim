@@ -46,7 +46,8 @@ def numerical_error(failure: NumericalFailure):
     classes = (errors.DirectResponseFormationError, errors.PortRealizabilityError,
                errors.EliminatedBlockSolveFailure, errors.RootSlopeUnresolved,
                errors.NumericalResolutionUnresolved, errors.InvalidCandidatePhysicalParameter,
-               errors.CompilerInvariantError, errors.UnsupportedSingularCapacitanceForDiagonalRootV1)
+               errors.CompilerInvariantError, errors.UnsupportedSingularCapacitanceForDiagonalRootV1,
+               errors.UnsupportedSingularCapacitanceForLinearModes)
     error_type = {cls.kind: cls for cls in classes}[failure.kind]
     return error_type(failure.detail, stage=failure.stage, evidence=record_document(failure.evidence_bytes))
 
