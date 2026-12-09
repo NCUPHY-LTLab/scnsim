@@ -887,6 +887,32 @@
         { "if": { "properties": { "si_unit": { "const": "farad / meter" } }, "required": ["si_unit"] }, "then": { "properties": { "dimensionality": { "const": "capacitance_per_length" } } } }
       ]
     },
+    "capacitanceMatrix": {
+      "description": "One constant lumped Maxwell capacitance matrix in farads; squareness, cardinality and exact symmetry are checked semantically.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "shape", "values_f64", "si_unit", "dimensionality"],
+      "properties": {
+        "type": { "const": "quantity_matrix_f64" },
+        "shape": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "prefixItems": [
+            { "type": "integer", "minimum": 2 },
+            { "type": "integer", "minimum": 2 }
+          ],
+          "items": false
+        },
+        "values_f64": {
+          "type": "array",
+          "minItems": 4,
+          "items": { "$ref": "#/$defs/f64" }
+        },
+        "si_unit": { "const": "farad" },
+        "dimensionality": { "const": "capacitance" }
+      }
+    },
     "rlgcSource": {
       "oneOf": [
         {
@@ -1187,6 +1213,7 @@
     },
     "staticCapacitanceSpec": {"type": "object", "additionalProperties": false, "required": ["type"], "properties": {"type": {"const": "static_capacitance"}}},
     "staticCapacitanceElementSpec": {"type": "object", "additionalProperties": false, "required": ["type", "row", "column"], "properties": {"type": {"const": "static_capacitance_element"}, "row": {"$ref": "#/$defs/identifier"}, "column": {"$ref": "#/$defs/identifier"}}},
+    "linearModesSpec": {"type": "object", "additionalProperties": false, "required": ["type"], "properties": {"type": {"const": "linear_modes"}}},
     "directEvaluationSpec": {
       "oneOf": [
         { "$ref": "#/$defs/diagonalRootSpec" },
@@ -1197,7 +1224,8 @@
         { "$ref": "#/$defs/responseElementSpec" },
         { "$ref": "#/$defs/operatorSpec" },
         { "$ref": "#/$defs/staticCapacitanceSpec" },
-        { "$ref": "#/$defs/staticCapacitanceElementSpec" }
+        { "$ref": "#/$defs/staticCapacitanceElementSpec" },
+        { "$ref": "#/$defs/linearModesSpec" }
       ]
     },
     "quantitySum": {

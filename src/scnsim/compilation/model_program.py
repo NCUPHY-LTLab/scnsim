@@ -16,7 +16,7 @@ import math
 import warnings
 import numpy as np
 
-from .compiler import compile_model, parameter_values, resolve_fields
+from .compiler import capacitance_network_stamp, compile_model, parameter_values, resolve_fields
 from .mesh import matrix, prepare_rlgc, quantity, realize_line
 from .models import MeshSpec
 from .program import FieldProgram, MeshPlan, SparsePattern, compile_fields, _indices
@@ -48,6 +48,14 @@ class Stamp:
     weights: Any
     field: int
     reciprocal: bool = False
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class ConstantStamp:
+    """A constant local block, such as a supplied Maxwell capacitance matrix."""
+    target: str
+    slots: Any
+    values: Any
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -107,6 +115,7 @@ class ModelProgram:
     port_ids: tuple[str, ...]
     patterns: tuple[SparsePattern, SparsePattern, SparsePattern, SparsePattern]
     stamps: tuple[Stamp, ...]
+    constant_stamps: tuple[ConstantStamp, ...]
     lines: tuple[LineStamp, ...]
     series_layouts: tuple[SeriesLayout, ...]
     inductors: tuple[InductanceGroup, ...]
@@ -261,6 +270,9 @@ class ModelProgram:
             if stamp.target == 'C':
                 value = fields.scalars[stamp.field]
                 np.add.at(result, stamp.slots, stamp.weights * (1 / value if stamp.reciprocal else value))
+        for stamp in self.constant_stamps:
+            if stamp.target == 'C':
+                np.add.at(result, stamp.slots, stamp.values)
         for line in self.lines:
             C = fields.materials[line.material][3]
             dx = fields.scalars[line.field] / line.sections
@@ -280,6 +292,9 @@ class ModelProgram:
             value = 1 / value if stamp.reciprocal else value
             coefficients[stamp.target] = coefficients[stamp.target].at[jnp.asarray(stamp.slots)].add(
                 jnp.asarray(stamp.weights, dtype=theta.dtype) * value)
+        for stamp in self.constant_stamps:
+            coefficients[stamp.target] = coefficients[stamp.target].at[jnp.asarray(stamp.slots)].add(
+                jnp.asarray(stamp.values, dtype=theta.dtype))
         line_materials = []
         for line in self.lines:
             dx = fields.scalars[line.field] / jnp.asarray(line.sections, dtype=theta.dtype)
@@ -499,10 +514,16 @@ def compile_model_program(plan, parameters, *, mesh=None, bounds=None,
     def slots(name, support):
         lookup = locations[('C', 'K', 'G').index(name)]
         return _indices([lookup[row, col] for row in support for col in support])
-    stamps, lines, branches, domains = [], [], [], []
+    stamps, constant_stamps, lines, branches, domains = [], [], [], [], []
     resolved, _ = resolve_fields(plan, values, authorized)
     for leaf in plan['physical_leaves']:
         path, kind = tuple(leaf['path']), leaf['model']
+        if kind == 'capacitance_network':
+            support, local = capacitance_network_stamp(leaf, resolved[path, 'matrix'],
+                                                       lambda pin: incidence(endpoints[path, pin]))
+            if support:
+                constant_stamps.append(ConstantStamp('C', slots('C', support), _immutable(local.ravel())))
+            continue
         if kind == 'transmission_line':
             source = field_index[path, 'length']; domains.append((source, False))
             count = dict(mesh.sections)[path]
@@ -571,7 +592,7 @@ def compile_model_program(plan, parameters, *, mesh=None, bounds=None,
     B = np.zeros(len(patterns[3].rows))
     np.add.at(B, raw_maps[3], raw.B.values)
     return ModelProgram(fields, mesh, raw.node_ids, raw.port_ids, tuple(patterns), tuple(stamps),
-                         tuple(lines), _series_layouts(lines), tuple(groups), _immutable(B), _immutable(raw.R),
+                         tuple(constant_stamps), tuple(lines), _series_layouts(lines), tuple(groups), _immutable(B), _immutable(raw.R),
                          tuple(domains), canonical_json_bytes({
                              'original_coordinates': [row['compiler_node_id'] for row in plan['connectivity']['node_coordinates']],
                              # Keep the actual fixed compilation's grid records,

@@ -328,7 +328,7 @@
           "required": ["kind", "value"],
           "properties": {
             "kind": { "const": "constant" },
-            "value": { "oneOf": [{ "$ref": "#/$defs/quantity" }, { "$ref": "#/$defs/rlgc" }] }
+            "value": { "oneOf": [{ "$ref": "#/$defs/quantity" }, { "$ref": "#/$defs/rlgc" }, { "$ref": "identity-common.schema.json#/$defs/capacitanceMatrix" }] }
           }
         },
         {

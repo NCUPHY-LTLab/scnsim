@@ -1568,6 +1568,15 @@ zero-external-current boundary. See the
 [static-capacitance contract](contracts/static-capacitance.qmd)
 and [guide](guides/static-capacitance.qmd).
 
+#### Linear modes on the original View
+
+`LinearModesSpec()` is a CONVERGING extension evaluated on `run.original` only.
+It solves $K v = \omega^2 C v$ on the full compiled node basis of a lossless
+lumped Plan and refuses `ptc()`, `transform_pair()` and `retain()` Views,
+sweeps, resistors and transmission lines. See the
+[capacitance network and linear modes contract](contracts/linear-modes.qmd)
+and [guide](guides/linear-modes.qmd).
+
 ### Terminal-operation capability
 
 The pipeline vocabulary stays common while terminal operations enforce what

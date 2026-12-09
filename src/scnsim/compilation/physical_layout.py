@@ -12,7 +12,7 @@ from threading import RLock
 from weakref import WeakValueDictionary
 from .program import OutputAxis
 from .output_layout import OutputBlock, OutputLayout
-from ..numerics.program_models import ObservableDescriptor
+from ..numerics.program_models import FREQUENCY_FREE_KINDS, ObservableDescriptor
 
 
 @dataclass(frozen=True, slots=True, eq=False, init=False)
@@ -35,7 +35,7 @@ class PhysicalLayout:
             raise ValueError('all Views must bind this same ModelProgram')
         supported = {'S', 'Y', 'Z', 'operator', 'response_element', 'diagonal_root',
                      'operator_element_root', 'hybridized_pole', 'transfer_zero', 'residue_coupling',
-                     'static_capacitance', 'static_capacitance_element'}
+                     'static_capacitance', 'static_capacitance_element', 'linear_modes'}
         for descriptor in observables:
             if descriptor.kind not in supported:
                 raise TypeError(f'unknown declared native numerical route: {descriptor.kind}')
@@ -50,6 +50,10 @@ class PhysicalLayout:
             if descriptor.kind.startswith('static_capacitance'):
                 shape = ((len(descriptor.retained_indices),) * 2
                          if descriptor.kind == 'static_capacitance' else ())
+            if descriptor.kind == 'linear_modes':
+                # Packed eigenvalue, residual and node-by-mode shape rows.
+                count = len(descriptor.retained_indices)
+                shape = (count + 2, count)
             key = descriptor.quantity_key or str(ordinal)
             components = ('real',) if descriptor.projection is not None else ('real', 'imag')
             blocks.append(OutputBlock(ordinal, key, shape, components, descriptor.si_unit, offset))
@@ -75,6 +79,6 @@ class PhysicalLayout:
         # Original binary64 physical classification precedes selected casting.
         fields = self.model_program.physical_fields(inputs.theta, affine_evidence=affine_evidence)
         return tuple(view.capability(fields) if any(
-            item.view_index == index and not item.kind.startswith('static_capacitance')
+            item.view_index == index and item.kind not in FREQUENCY_FREE_KINDS
             for item in self.observables) else False
             for index, view in enumerate(self.views))

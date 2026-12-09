@@ -92,12 +92,14 @@ project:
     - docs/contracts/automatic-semantic-circuit-diagram-layout.qmd
     - docs/contracts/parameter-system.qmd
     - docs/contracts/static-capacitance.qmd
+    - docs/contracts/linear-modes.qmd
     - docs/contracts/workspace-evidence-v4.qmd
     - docs/component-authoring.qmd
     - docs/v1-runtime-contract.qmd
     - docs/guides/benchmark.qmd
     - docs/guides/sensitivity.qmd
     - docs/guides/static-capacitance.qmd
+    - docs/guides/linear-modes.qmd
     - docs/guides/roots-and-branch-selection.qmd
     - docs/implementation/benchmark-and-backends.qmd
     - docs/implementation/system-architecture.qmd
@@ -203,6 +205,10 @@ website:
               href: docs/contracts/static-capacitance.qmd
             - text: "Static capacitance guide"
               href: docs/guides/static-capacitance.qmd
+            - text: "Capacitance Network and Linear Modes Contract"
+              href: docs/contracts/linear-modes.qmd
+            - text: "Linear modes guide"
+              href: docs/guides/linear-modes.qmd
             - text: "CPU Benchmark guide"
               href: docs/guides/benchmark.qmd
             - text: "Workspace evidence v4"
@@ -390,6 +396,8 @@ website:
           href: docs/guides/sensitivity.qmd
         - text: "Static capacitance"
           href: docs/guides/static-capacitance.qmd
+        - text: "Linear modes"
+          href: docs/guides/linear-modes.qmd
         - text: "Roots and branch selection"
           href: docs/guides/roots-and-branch-selection.qmd
 

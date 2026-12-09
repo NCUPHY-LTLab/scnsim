@@ -442,6 +442,46 @@
         }
       },
       "scope": "Only this one-conductor fixed-section case is constructed. Other conductor counts, parameterized RLGC and ElectricalResolution are not observed by this case."
+    },
+    {
+      "id": "capacitance_network-documented",
+      "factory": "capacitance_network",
+      "source_ref": "docs/guides/linear-modes.qmd",
+      "prerequisites": [
+        "Use the installed public scnsim.components Library and its scnsim.units registry.",
+        "Factory construction only; no Plan execution, solver, rendering or native physics."
+      ],
+      "kwargs": {
+        "id": "capacitance_network_catalogue",
+        "terminals": [
+          "pad_a",
+          "pad_b",
+          "coupler"
+        ],
+        "matrix": {
+          "quantity": {
+            "magnitude": [
+              [
+                92.0,
+                -4.0,
+                -1.5
+              ],
+              [
+                -4.0,
+                88.0,
+                -6.0
+              ],
+              [
+                -1.5,
+                -6.0,
+                70.0
+              ]
+            ],
+            "unit": "fF"
+          }
+        }
+      },
+      "scope": "Documented three-terminal constant Maxwell matrix; parameter-bound matrices are refused."
     }
   ]
 }

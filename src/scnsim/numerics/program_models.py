@@ -32,6 +32,12 @@ class ObservableDescriptor:
     frequency_mode: str | None = None
     zero_charge_indices: tuple[int, ...] = ()
     retained_indices: tuple[int, ...] = ()
+    zero_mode_count: int = 0  # linear_modes only: structural inductive islands
+
+
+# Observables formed from the View stamps alone: no frequency work, no Port
+# realization and no root. Their leaves run once per candidate.
+FREQUENCY_FREE_KINDS = frozenset(('static_capacitance', 'static_capacitance_element', 'linear_modes'))
 
 
 

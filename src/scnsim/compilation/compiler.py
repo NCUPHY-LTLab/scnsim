@@ -44,7 +44,7 @@ def resolve_fields(plan: dict, values: dict, authorized: set = frozenset()) -> t
             kind = binding["kind"]
             if kind == "constant":
                 source = binding["value"]
-                value = source if source["type"] == "rlgc" else quantity(source)
+                value = source if source["type"] in ("rlgc", "quantity_matrix_f64") else quantity(source)
             elif kind == "ref":
                 value = values[parameter_key(binding["parameter"])]
             elif kind == "affine":
@@ -85,6 +85,65 @@ def resolve_fields(plan: dict, values: dict, authorized: set = frozenset()) -> t
                 raise CompilerInvariantError("unknown physical binding", stage="compile")
             fields[tuple(leaf["path"]), item["id"]] = value
     return fields, evidence
+
+
+def capacitance_network_stamp(leaf: dict, record: dict, incidence) -> tuple[tuple[int, ...], np.ndarray]:
+    """Congruence ``P M Pᵀ`` of one Maxwell matrix onto its node support.
+
+    ``P`` maps each terminal to its node incidence; ground rows are absent, so a
+    grounded terminal drops out with its zero potential and terminals on one
+    node add. The supplied matrix entries are used as they are.
+    """
+    values = matrix(record)
+    terminals = leaf["pin_order"]
+    if values.shape != (len(terminals), len(terminals)):
+        raise CompilerInvariantError("capacitance_network matrix disagrees with its terminals", stage="compile")
+    if not np.all(np.isfinite(values)) or not np.array_equal(values, values.T):
+        raise InvalidCandidatePhysicalParameter("capacitance_network matrix must be finite and symmetric",
+                                                stage="physical_validation")
+    rows = [incidence(pin) for pin in terminals]
+    support = tuple(sorted({row for terminal in rows for row in terminal}))
+    position = {row: index for index, row in enumerate(support)}
+    binding = np.zeros((len(support), len(terminals)))
+    for column, terminal in enumerate(rows):
+        for row, weight in terminal.items():
+            binding[position[row], column] += weight
+    return support, binding @ values @ binding.T
+
+
+def inductive_island_count(plan: dict, node_ids: tuple[str, ...]) -> int:
+    """Dimension of the nullspace of the nodal inverse inductance ``K``.
+
+    ``K = A L⁻¹ Aᵀ`` with a positive-definite branch inductance ``L``, so its
+    nullspace is that of the branch incidence ``Aᵀ``: one potential per
+    connected set of nodes joined by inductive branches that does not reach
+    ground. Mutual couplings join no nodes. This is a count from topology, not
+    from eigenvalue magnitudes.
+    """
+    parent = {node: node for node in (*node_ids, "ground")}
+
+    def root(node):
+        while parent[node] != node:
+            parent[node] = parent[parent[node]]
+            node = parent[node]
+        return node
+
+    endpoints = {(tuple(row["path"]), row["pin"]): row["net"] for row in plan["connectivity"]["physical_endpoints"]}
+    for leaf in plan["physical_leaves"]:
+        path = tuple(leaf["path"])
+        for branch in leaf.get("oriented_branches", ()):
+            a, b = root(endpoints[path, branch["positive_pin"]]), root(endpoints[path, branch["negative_pin"]])
+            if a != b:
+                parent[a] = b
+    ground = root("ground")
+    return len({root(node) for node in node_ids} - {ground})
+
+
+def node_labels(plan: dict, node_ids: tuple[str, ...]) -> tuple[str, ...]:
+    """Name each compiled node by its first root-bus alias, else its node ID."""
+    aliases = {row["compiler_node_id"]: row["public_aliases"] for row in plan["connectivity"]["node_coordinates"]}
+    return tuple(next((alias["id"] for alias in aliases.get(node, ()) if alias["kind"] == "root_bus"), node)
+                 for node in node_ids)
 
 
 def internal_node(leaf: dict, sections: int, station: int, conductor: str) -> str:
@@ -278,6 +337,13 @@ def compile_model(plan: dict, values: dict, *, mesh: MeshSpec = MeshSpec(), auth
                     stamp(G, active, local @ (Gline / 2) @ local.T)
                 rows.append({"component_path": leaf["path"], "kind": "pi_section", "section": section + 1,
                              "dx_m": dx, "conductors": conductors})
+            continue
+        if model == "capacitance_network":
+            support, local = capacitance_network_stamp(leaf, field("matrix"), lambda pin: incidence(endpoints[path, pin]))
+            if support:
+                stamp(C, support, local)
+            rows.append({"component_path": leaf["path"], "kind": model,
+                         "terminals": [evidence_vector(incidence(endpoints[path, pin])) for pin in leaf["pin_order"]]})
             continue
         positive, negative = (incidence(endpoints[path, pin]) for pin in leaf["pin_order"])
         b = difference(positive, negative)

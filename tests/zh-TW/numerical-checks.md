@@ -23,7 +23,7 @@ relative_error <= 100 * condition_bound * float64_epsilon
 
 實際運算子（operator）與線性求解的後向殘差使用 `256 * (n + 1) * float64_epsilon`。精確檢查則分別比對形狀、順序、編碼值、單位投影、binary64 位元與已存結果欄位。基準正規化為零時不額外加 epsilon 下限。
 
-這些檢查適用於主題頁介紹的小型宣告案例。目前套件沒有 `StaticCapacitance` 專用數值回歸測試；120 組 Golden 比較與效能執行不屬於預設 CI。
+這些檢查適用於主題頁介紹的小型宣告案例。`StaticCapacitance` 只經由 [test_linear_modes.py](../test_linear_modes.py) 的電容網路讀回檢查；120 組 Golden 比較與效能執行不屬於預設 CI。
 
 ## 驗證測試家族
 

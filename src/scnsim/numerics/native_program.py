@@ -21,6 +21,7 @@ from ..canonical import canonical_json_bytes
 from ..compilation.model_program import PhysicalChecks
 from .native_frequency import NativeFrequencyProgram, NativeCandidate
 from .observable_projection import _flatten, _projection
+from .program_models import FREQUENCY_FREE_KINDS
 
 
 HYBRID_ROOT_ARITHMETIC = 'scnsim.jax.hybrid_root.selected_pair_projection.v1'
@@ -586,9 +587,9 @@ class NativePhysicalCore:
 def acquire_native_core(quantity_program, capabilities, *, owner=None, admit=False, existing=None):
     program = quantity_program.program
     model = program.model_program
-    dynamic_views = tuple(any(item.view_index == index and not item.kind.startswith('static_capacitance')
+    dynamic_views = tuple(any(item.view_index == index and item.kind not in FREQUENCY_FREE_KINDS
                               for item in program.observables) for index in range(len(program.views)))
-    static_views = tuple(any(item.view_index == index and item.kind.startswith('static_capacitance')
+    static_views = tuple(any(item.view_index == index and item.kind in FREQUENCY_FREE_KINDS
                              for item in program.observables) for index in range(len(program.views)))
     record = {'plan_sha256': quantity_program.identity['plan_sha256'],
         'sections': [[list(path), count] for path, count in model.mesh.sections],
@@ -746,7 +747,7 @@ def compile_native_program(quantity_program, inputs, *, capabilities=None, core=
     program = quantity_program.program
     capabilities = program._capabilities(inputs) if capabilities is None else tuple(capabilities)
     root_kinds = frozenset(('diagonal_root', 'operator_element_root', 'hybridized_pole', 'transfer_zero'))
-    static_kinds = frozenset(('static_capacitance', 'static_capacitance_element'))
+    static_kinds = FREQUENCY_FREE_KINDS
     supported = {'S', 'Y', 'Z', 'operator', 'response_element', 'residue_coupling'} | root_kinds | static_kinds
     if any(descriptor.kind not in supported for descriptor in program.observables):
         raise TypeError('unsupported native observable kind: ' + repr(tuple(
@@ -864,7 +865,9 @@ def compile_native_program(quantity_program, inputs, *, capabilities=None, core=
     descriptors, expressions = program.observables, program.output_expressions
     precision = program.precision
     from .native_static import compile_static_capacitance
-    static_functions = {index: compile_static_capacitance(program.views[item.view_index], item)
+    from .native_linear_modes import compile_linear_modes
+    static_functions = {index: (compile_linear_modes if item.kind == 'linear_modes' else
+                                compile_static_capacitance)(program.views[item.view_index], item)
                         for index, item in enumerate(descriptors) if item.kind in static_kinds}
     def root_dependency(item):
         return ('root_occurrence', root_by_start[item.start_index][0][0], item.start_index,
@@ -874,7 +877,9 @@ def compile_native_program(quantity_program, inputs, *, capabilities=None, core=
     for ordinal, descriptor in enumerate(descriptors):
         roots = tuple(root_dependency(root_declarations[start])
                       for start in descriptor.branch_indices if start in root_declarations)
-        if descriptor.kind in static_kinds:
+        if descriptor.kind == 'linear_modes':
+            leaf_dependencies.append((('linear_modes', descriptor.view_index),))
+        elif descriptor.kind in static_kinds:
             leaf_dependencies.append((('static_capacitance', descriptor.view_index,
                                        descriptor.zero_charge_indices, descriptor.retained_indices),))
         elif descriptor.kind == 'residue_coupling':

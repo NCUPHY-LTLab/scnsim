@@ -160,7 +160,7 @@ This page records the declared API; it does not construct this class or execute 
             "name": "ref"
           },
           {
-            "annotation": "DiagonalRootSpec | OperatorElementRootSpec | HybridizedPoleSpec | TransferZeroSpec | ResidueNormalizedCouplingSpec | ResponseElementSpec | OperatorSpec | StaticCapacitanceSpec | StaticCapacitanceElementSpec",
+            "annotation": "DiagonalRootSpec | OperatorElementRootSpec | HybridizedPoleSpec | TransferZeroSpec | ResidueNormalizedCouplingSpec | ResponseElementSpec | OperatorSpec | StaticCapacitanceSpec | StaticCapacitanceElementSpec | LinearModesSpec",
             "default": {
               "kind": "required"
             },
@@ -195,7 +195,7 @@ This page records the declared API; it does not construct this class or execute 
             "name": "timing"
           }
         ],
-        "return_annotation": "DiagonalRootResult | OperatorElementRootResult | DirectQuantityResult | OperatorResult | StaticCapacitanceResult | StaticCapacitanceElementResult | ParameterSweepResult | InMemoryAnalysisResult | InMemoryParameterSweepResult",
+        "return_annotation": "DiagonalRootResult | OperatorElementRootResult | DirectQuantityResult | OperatorResult | StaticCapacitanceResult | StaticCapacitanceElementResult | LinearModesResult | ParameterSweepResult | InMemoryAnalysisResult | InMemoryParameterSweepResult",
         "state": "available"
       }
     },
@@ -481,7 +481,7 @@ This page records the declared API; it does not construct this class or execute 
             "name": "ref"
           },
           {
-            "annotation": "DirectSolveSpec | DiagonalRootSpec | OperatorElementRootSpec | HybridizedPoleSpec | TransferZeroSpec | ResidueNormalizedCouplingSpec | ResponseElementSpec | OperatorSpec | StaticCapacitanceSpec | StaticCapacitanceElementSpec | OptimizationSpec | None",
+            "annotation": "DirectSolveSpec | DiagonalRootSpec | OperatorElementRootSpec | HybridizedPoleSpec | TransferZeroSpec | ResidueNormalizedCouplingSpec | ResponseElementSpec | OperatorSpec | StaticCapacitanceSpec | StaticCapacitanceElementSpec | LinearModesSpec | OptimizationSpec | None",
             "default": {
               "kind": "literal",
               "value": null
@@ -517,7 +517,7 @@ This page records the declared API; it does not construct this class or execute 
             "name": "attempt"
           }
         ],
-        "return_annotation": "DirectSolveResult | DiagonalRootResult | OperatorElementRootResult | DirectQuantityResult | OperatorResult | StaticCapacitanceResult | StaticCapacitanceElementResult | OptimizationResult | ParameterSweepResult | SensitivityResult | None",
+        "return_annotation": "DirectSolveResult | DiagonalRootResult | OperatorElementRootResult | DirectQuantityResult | OperatorResult | StaticCapacitanceResult | StaticCapacitanceElementResult | LinearModesResult | OptimizationResult | ParameterSweepResult | SensitivityResult | None",
         "state": "available"
       }
     },
@@ -781,7 +781,7 @@ This page records the declared API; it does not construct this class or execute 
 
 ## Source provenance
 
-- `docs/agent-catalogue-cases.json` — SHA-256 `32d37ca52c5b4560a6c4b76467e94078a73658d25343a379a904722f82be8413`
-- `scripts/generate_agent_catalogue.py` — SHA-256 `040d05273dc882d2f645ab1cac13e37e878901925ba234c67e1933b439d69c9d`
-- `src/scnsim/__init__.py` — SHA-256 `2b3523836e4152aa0a836a8df1081eaff945458a5df34adac42e08688b970438`
-- `src/scnsim/runtime.py` — SHA-256 `1ac4ddfd9d1c156716bca0e3cfedaeb71f2eac7682acd206bd1d1fdaa121f12c`
+- `docs/agent-catalogue-cases.json` — SHA-256 `c146a25660e891e4dfa68c1a9cb5433980f8c3e5090bb25c73cfe1bcb503bb8c`
+- `scripts/generate_agent_catalogue.py` — SHA-256 `efa13ef32ced0e59aa986df08af076d810f6244ae4e8e0f26be1c800a18021b0`
+- `src/scnsim/__init__.py` — SHA-256 `a104c20953147f1fae156bebbd6a8ddf00424099db83765846a4d9a569bc6698`
+- `src/scnsim/runtime.py` — SHA-256 `634e31b3e0d8cb304e17a6b781298f3a49288c41a3280e2da219a5895de2003d`

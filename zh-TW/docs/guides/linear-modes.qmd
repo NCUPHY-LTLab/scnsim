@@ -1,0 +1,45 @@
+---
+title: "由電容矩陣計算線性模態（Linear modes）"
+subtitle: "把萃取的 Maxwell 矩陣接到 Plan 的 bus，讀取模態頻率與節點形狀"
+lang: zh-TW
+toc-depth: 2
+sidebar: guides
+---
+
+[電容網路與線性模態契約（英文）](/en/docs/contracts/linear-modes.html)規定 API、支援的電路與失敗行為。本指南建一個小電路：一份來自靜電求解器的三端 Maxwell 矩陣、各端一個接面電感，以及另外宣告的一顆電容；接著核對組裝後的電容，再讀取模態。
+
+## 把 Maxwell 矩陣接到 Plan 的 bus
+
+矩陣列的順序就是 `terminals` 的順序。每個端點是網路元件的一個接腳（Pin），用 `link()` 接到代表該實體節點的 Plan bus。數值單位為法拉、相對於接地，採 Maxwell 慣例：非對角項為負的互電容。
+
+{{< include ../../_generated/canonical-code/docs/guides/linear-modes.qmd/block-001.qmd >}}
+
+矩陣必須完全對稱。萃取器給出的矩陣若只是近似對稱，請在傳入前自行對稱化，例如 `(maxwell + maxwell.T) / 2`。
+
+## 加入電感支路與其他電容
+
+電感、接面與其他電容都是一般元件。萃取結果沒有包含的電容，在網路旁另外宣告一次即可。
+
+{{< include ../../_generated/canonical-code/docs/guides/linear-modes.qmd/block-002.qmd >}}
+
+## 核對組裝後的電容
+
+在原始 View 上以 `StaticCapacitanceSpec()` 讀回編譯後的節點電容。結果等於輸入矩陣，再於 coupler 對角項加上一次額外電容。它的列以編譯節點 ID 標示；下方模態結果以 bus 名稱標示同一組 ID。
+
+{{< include ../../_generated/canonical-code/docs/guides/linear-modes.qmd/block-003.qmd >}}
+
+## 讀取模態
+
+{{< include ../../_generated/canonical-code/docs/guides/linear-modes.qmd/block-004.qmd >}}
+
+每一行形狀是相對於接地的節點電壓，縮放成 `vᵀ C v = 1 J`，並使絕對值最大的分量為正。形狀是相對量，振幅可自行選擇。若有節點（單獨或成群）沒有經電感通到接地的路徑，就多一個零頻模態：它計入 `zero_frequency_count`，不列在 `frequencies` 中。
+
+## 儲存並再次讀取
+
+使用 Workspace 時，同一呼叫會儲存結果。以同一 Plan 與 Workspace 建立新 Run，可用 `resolve()` 讀回；數值與記憶體 Run 逐位元相同。
+
+{{< include ../../_generated/canonical-code/docs/guides/linear-modes.qmd/block-005.qmd >}}
+
+## 會被拒絕的情況
+
+`LinearModesSpec` 只接受 `run.original` 與單一參數點。以 `ptc()`、`transform_pair()` 或 `retain()` 縮減的 View、`ParameterSpace`、含電阻或傳輸線的 Plan，以及帶參數的網路矩陣，都會在計算前被拒絕。節點電容不是正定時（例如只由電感相連的節點），會丟出 `UnsupportedSingularCapacitanceForLinearModes`；不做任何正則化。

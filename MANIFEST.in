@@ -7,6 +7,7 @@ include docs/concepts/requests-execution-and-result-ownership.qmd
 include docs/concepts/simulation-conventions.qmd
 include docs/guides/roots-and-branch-selection.qmd
 include docs/guides/static-capacitance.qmd
+include docs/guides/linear-modes.qmd
 include docs/guides/sensitivity.qmd
 recursive-include build_support *.py
 recursive-include src/scnsim/_agent_knowledge *
@@ -19,5 +20,6 @@ include scripts/generate_agent_catalogue.py
 include docs/component-authoring.qmd
 include docs/contracts/parameter-system.qmd
 include docs/contracts/circuit-plan-assembly.qmd
+include docs/contracts/linear-modes.qmd
 recursive-include docs/reference/agent-catalogue *.md
 recursive-include src/scnsim *.py

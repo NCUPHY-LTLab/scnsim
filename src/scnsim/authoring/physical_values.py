@@ -382,6 +382,62 @@ class RLGC:
         return result
 
 
+class CapacitanceMatrix:
+    """One constant Maxwell capacitance matrix, held exactly as supplied.
+
+    The matrix is stamped as it is: no sign is clipped, no diagonal is rebuilt
+    from row sums and no entry must be positive. Only the conditions that keep
+    the electric energy ``vᵀ C v / 2`` well defined are checked here: a square
+    matrix of the terminal count, finite entries and exact symmetry.
+    """
+
+    __slots__ = ("_m", "_source")
+
+    def __init__(self, value: object, *, terminals: int) -> None:
+        if not isinstance(value, Quantity):
+            raise TypeError(
+                "capacitance_network matrix must be a constant SCNSim Quantity matrix"
+            )
+        if value._REGISTRY is registry and not value.check("[capacitance]"):
+            raise ValueError("capacitance_network matrix must have a capacitance unit")
+        matrix = _matrix(value, "farad", terminals, "capacitance_network matrix")
+        array = np.asarray(matrix, dtype=np.float64)
+        if not np.array_equal(array, array.T):
+            raise ValueError(
+                "capacitance_network matrix must be exactly symmetric; "
+                "symmetrize an extracted matrix explicitly before passing it"
+            )
+        object.__setattr__(self, "_m", matrix)
+        object.__setattr__(self, "_source", immutable_quantity(value))
+
+    def __setattr__(self, name: str, value: object) -> None:
+        raise AttributeError("CapacitanceMatrix values are immutable")
+
+    @property
+    def matrix(self) -> Quantity:
+        return registry.Quantity(np.asarray(self._m, dtype=np.float64), "farad")
+
+    @property
+    def source(self) -> Quantity:
+        """The matrix in the caller's own unit, for source-unit provenance."""
+        return quantity_view(self._source)
+
+    def _record(self) -> dict[str, object]:
+        return {
+            "type": "quantity_matrix_f64",
+            "shape": [len(self._m), len(self._m)],
+            "values_f64": [
+                quantity_record(registry.Quantity(x, "farad"), "farad")["si_value_f64"]
+                for row in self._m
+                for x in row
+            ],
+            "si_unit": "farad",
+            "dimensionality": quantity_record(registry.Quantity(1, "farad"), "farad")[
+                "dimensionality"
+            ],
+        }
+
+
 def _checked_field_baseline(value, unit, name, positive=False, nonnegative=False):
     """Apply the native scalar field domain at a factory boundary."""
     quantity = require_quantity(value, unit, name=name)
@@ -403,7 +459,7 @@ def _retained_literal_field(value, unit, name, positive=False, nonnegative=False
 
 def _validate_captured_field(value, unit, name, positive=False, nonnegative=False):
     """Apply the same field domain with selected-point validation errors."""
-    if isinstance(value, RLGC):
+    if isinstance(value, (RLGC, CapacitanceMatrix)):
         return value
     try:
         return _checked_field_baseline(value, unit, name, positive, nonnegative)

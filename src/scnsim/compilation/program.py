@@ -282,6 +282,10 @@ def compile_fields(plan: dict, parameters: dict, *, active_keys=None,
                 continue
             if kind == 'constant':
                 value, source_key = binding['value'], None
+                if value['type'] == 'quantity_matrix_f64':
+                    # A constant Maxwell matrix is a ModelProgram constant
+                    # stamp; it owns no runtime field or parameter axis.
+                    continue
             elif kind in ('ref', 'affine'):
                 source_key = parameter_key(binding['parameter'] if kind == 'ref' else binding['input'])
                 value = records[source_key]['value']

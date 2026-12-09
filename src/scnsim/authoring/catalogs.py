@@ -5,6 +5,7 @@ assembly is imported only when a factory constructs a body."""
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from functools import wraps
 import inspect
 import numpy as np
@@ -188,6 +189,60 @@ class _BuiltinComponents(Library):
             kind="complete_line",
             catalog_source=self._src(),
             metadata=metadata,
+            _token=_component_creation_token,
+        )
+
+    def capacitance_network(
+        self,
+        *,
+        id: str,
+        terminals: Sequence[str],
+        matrix: object,
+        reference: str = "ground",
+    ) -> ComponentInstance:
+        """Build an N-terminal capacitance network from a Maxwell matrix.
+
+        - ``id``: identifier of this component.
+        - ``terminals``: the terminal names in the order of the matrix rows; each
+          becomes a pin, ``network.pin(name)``, wired to the Plan with ``link()``.
+          At least two terminals; a single capacitance to ground is ``capacitor``.
+        - ``matrix``: an N by N Quantity in a capacitance unit, in the Maxwell
+          convention against ``reference``: ``Q = C V`` with ``V`` the terminal
+          potentials relative to ground. It must be finite and exactly symmetric.
+          It is added to the circuit's nodal capacitance as it is, so its electric
+          energy ``vᵀ C v / 2`` is kept: no sign is clipped, no diagonal is rebuilt
+          from row sums. Terminals linked to one node add; a terminal linked to
+          ground drops out with its zero potential. Only constant matrices are
+          accepted; a ``ParameterRef`` is refused.
+        - ``reference``: the potential reference of the matrix; only ``"ground"``.
+
+        Capacitance declared elsewhere in the Plan (another capacitor, a junction
+        capacitance) is a separate component and is counted once beside this one.
+        """
+        if reference != "ground":
+            raise ValueError('capacitance_network supports reference="ground" only')
+        if isinstance(terminals, str) or not isinstance(terminals, (tuple, list)):
+            raise TypeError("terminals must be a sequence of terminal names")
+        from .physical_values import CapacitanceMatrix, identifier
+
+        names = tuple(identifier(name, field="terminal") for name in terminals)
+        if len(names) < 2 or len(set(names)) != len(names):
+            raise ValueError("capacitance_network needs at least two unique terminals")
+        if isinstance(matrix, ParameterRef):
+            raise TypeError(
+                "capacitance_network matrix must be a constant Quantity; "
+                "a ParameterRef matrix is not supported"
+            )
+        return ComponentInstance._create(
+            id=id,
+            factory="capacitance_network",
+            pins=names,
+            fields={
+                "matrix": (CapacitanceMatrix(matrix, terminals=len(names)), "farad", False)
+            },
+            kind="complete",
+            catalog_source=self._src(),
+            metadata={"reference": "ground"},
             _token=_component_creation_token,
         )
 
