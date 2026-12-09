@@ -92,6 +92,7 @@ project:
   - docs/guides/benchmark.qmd
   - docs/guides/sensitivity.qmd
   - docs/guides/static-capacitance.qmd
+  - docs/guides/linear-modes.qmd
   - docs/guides/roots-and-branch-selection.qmd
 website:
   title: SCNSim
@@ -178,6 +179,10 @@ website:
         href: /en/docs/contracts/static-capacitance.html
       - text: 靜態電容指南
         href: /en/docs/guides/static-capacitance.html
+      - text: 電容網路與線性模態契約
+        href: /en/docs/contracts/linear-modes.html
+      - text: 線性模態指南
+        href: /en/docs/guides/linear-modes.html
       - text: CPU 效能指南
         href: /en/docs/guides/benchmark.html
       - text: Workspace 證據 v4
@@ -313,6 +318,7 @@ website:
     - href: docs/guides/benchmark.qmd
     - href: docs/guides/sensitivity.qmd
     - href: docs/guides/static-capacitance.qmd
+    - href: docs/guides/linear-modes.qmd
     - href: docs/guides/roots-and-branch-selection.qmd
     - href: docs/component-authoring.qmd
 format:

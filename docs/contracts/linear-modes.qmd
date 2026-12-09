@@ -1,0 +1,187 @@
+---
+title: "Capacitance Network and Linear Modes Contract"
+subtitle: "Supply a Maxwell capacitance matrix and read every mode of a lossless lumped circuit"
+toc-depth: 2
+---
+
+::: {.callout-warning}
+## CONVERGING candidate
+
+This page defines the first increment requested in
+[Issue 64](https://github.com/NCUPHY-LTLab/scnsim/issues/64): a constant
+N-terminal capacitance network and the linear modes of a finite, lossless,
+lumped circuit on its full node basis. It remains `CONVERGING` until the Human
+accepts this scope.
+:::
+
+## Scope
+
+The increment has two parts.
+
+- `components.capacitance_network(...)` adds a supplied Maxwell capacitance
+  matrix to the nodal capacitance of a Plan, as it is.
+- `LinearModesSpec()` evaluated with `run.evaluate(run.original, spec)`
+  returns every nonzero mode of `K v = ω² C v`, with frequencies in hertz and
+  node-voltage shapes on the original nodes, named by their Plan buses.
+
+Both storage modes are supported and expose the same values bit for bit.
+Sweeps, Sensitivity, optimization, reduced Views, resistors, transmission
+lines, parameterized matrices and quantum zero-point normalization are outside
+this increment and are refused, as listed under [Failures](#failures).
+
+## Public declarations
+
+```text
+components.capacitance_network(*, id, terminals, matrix, reference="ground")
+LinearModesSpec()
+CircuitRun.evaluate(run.original, LinearModesSpec(), *, parameters=None)
+CircuitRun.resolve(run.original, LinearModesSpec(), *, parameters=None)
+LinearModesResult / InMemoryLinearModesResult
+UnsupportedSingularCapacitanceForLinearModes
+```
+
+## Capacitance network
+
+`terminals` names the matrix rows in order; each name is a pin of the
+component, `network.pin(name)`, and every pin must be bound with the ordinary
+wiring calls: `link()` to a bus or `ground_pins()` to ground. At least two
+terminals are required; a single capacitance to ground is a `capacitor`.
+
+`matrix` is an N×N Quantity in a capacitance unit. It uses the Maxwell
+convention against ground: `Q = C V`, with `V` the terminal potentials relative
+to ground and `Q` the terminal charges. Diagonal entries are total
+self-capacitances; off-diagonal entries are the negated mutual capacitances.
+The matrix must be finite and exactly symmetric. An extracted matrix that is
+only nearly symmetric must be symmetrized by the caller, for example with
+`(C + C.T) / 2`; SCNSim applies no tolerance to decide that a matrix is
+symmetric. `reference` accepts `"ground"` only.
+
+The matrix is stamped as it is. With `P` the incidence that maps each terminal
+to its compiled node, the network adds `P M Pᵀ` to the nodal capacitance:
+
+- no entry is clipped, whatever its sign;
+- no diagonal is rebuilt from row sums, and no reference is changed;
+- a terminal bound to ground drops out with its zero potential; its row and
+  column then add nothing, and the other diagonals keep their supplied values;
+- terminals linked to one node add, which keeps the energy of that connection.
+
+So for any node potentials, the network contributes exactly the electric
+energy `vᵀ M v / 2` of its terminals. Capacitance declared elsewhere in the Plan
+(a `capacitor`, a junction capacitance) is a separate component and is counted
+once beside the network; `StaticCapacitanceSpec()` on the original View reads
+the sum back.
+
+Only constant matrices are supported. A `ParameterRef` matrix, or a value that
+is not a SCNSim Quantity, is refused at the factory with `TypeError`. A wrong unit, non-finite entry, asymmetric matrix,
+repeated terminal or other reference raises `ValueError`; a matrix whose size
+differs from the terminal count raises `SCNSimValidationError`. Schematics do
+not draw a capacitance network; `prepare_schematic()` and `render_schematic()`
+refuse such a Plan with `SCNSimValidationError` at stage `schematic_layout`.
+
+## Linear modes
+
+### Equation and node basis
+
+The modes solve the generalized symmetric eigenproblem
+
+$$
+K v = \omega^2 C v,
+$$
+
+where `C` is the compiled nodal capacitance and `K` the compiled nodal inverse
+inductance $K = A L^{-1} A^{\mathsf T}$, with `A` the branch incidence and `L`
+the complete branch inductance matrix including mutual couplings. Both are
+relative to ground, on the full compiled node basis of the original View. This
+is the same assembly used by every other analysis; nothing is reduced or
+eliminated, so the reconstruction to physical nodes is the identity.
+
+Ports do not enter `C` or `K`: a Port's reference resistance loads a response,
+not these modes, so Ports are left open. Josephson junctions enter as their
+linear inductance `josephson_inductance`.
+
+### Method
+
+`C` is factored by Cholesky, $C = L_C L_C^{\mathsf T}$. The symmetric matrix
+$L_C^{-1} K L_C^{-\mathsf T}$ is diagonalized, and each eigenvector `y` maps back
+to $v = L_C^{-\mathsf T} y$. This is one JAX computation on the selected
+precision, with no regularization.
+
+### Zero-frequency modes
+
+`K` is positive semidefinite. Its nullspace is that of the branch incidence: one
+potential for each connected set of nodes joined by inductive branches that
+does not reach ground. A node with no inductive branch is such a set on its own.
+`zero_frequency_count` is the number of these sets, counted from the topology,
+so no eigenvalue magnitude or threshold decides which modes are zero. The
+smallest `zero_frequency_count` eigenvalues are the zero modes; they are left
+out of `frequencies`, `shapes` and `residuals` and kept in the evidence as
+`zero_mode_eigenvalues_rad2_s2` and `zero_mode_residuals`.
+
+A circuit made of capacitors only has every mode at zero frequency and returns
+empty `frequencies`.
+
+### Result
+
+| Field | Meaning |
+| --- | --- |
+| `frequencies` | Quantity in hertz, shape `(m,)`, ascending: $f_k = \sqrt{\lambda_k} / 2\pi$ for the nonzero modes, `m = n - zero_frequency_count`. |
+| `shapes` | Quantity in volts, shape `(n, m)`. Column `k` is the node-voltage shape of mode `k` relative to ground, one row per entry of `nodes`. |
+| `residuals` | Dimensionless, shape `(m,)`: the backward error of each mode, reported as evidence. |
+| `zero_frequency_count` | Integer, the dimension of the nullspace of `K`. |
+| `nodes` | Node labels, in compiled order: the first root-Plan bus on the node, else its compiled node ID. |
+| `node_ids` | Compiled node IDs (`net-0001`, …), the same order and IDs as `StaticCapacitanceSpec()` rows. |
+| `reference` | `"ground"`. |
+| `evidence` | Certificates, the node labels, the count and the zero-mode facts. |
+
+**Normalization.** Each shape column satisfies $v^{\mathsf T} C v = 1$ in joules
+(F·V²), so the shapes are relative; no quantum zero-point amplitude is
+applied. **Phase.** The shapes are real; each column is signed so that its
+largest-magnitude component is positive, and the first such component wins a
+tie. Within a group of equal or nearly equal frequencies, the individual
+columns are one valid `C`-orthonormal basis of the group's subspace and are
+not unique.
+
+**Labels.** A node reached by several root buses uses the first one declared.
+A node without a root bus, such as the node between two elements of a
+`series()` or a node inside a subsystem, keeps its compiled ID. Use `node_ids`
+when an exact join with another result is needed. Transmission lines are not
+supported in this increment, so no line-internal node appears.
+
+**Residuals.** For each mode the existing ratio-of-maxima form is used:
+
+$$
+\eta_k = \frac{\max_i \lvert (K v_k - \lambda_k C v_k)_i \rvert}
+{\max_i \bigl( \lvert K \rvert \lvert v_k \rvert + \lvert \lambda_k \rvert \lvert C \rvert \lvert v_k \rvert \bigr)_i}.
+$$
+
+The eigensolve is not a certified solve: no threshold is applied to $\eta_k$
+and no result is rejected because of it.
+
+## Storage
+
+The result is computed once by the shared JAX physical program and follows the
+two rules decided on [Issue 63](https://github.com/NCUPHY-LTLab/scnsim/issues/63)
+for new results:
+
+- Memory (`InMemoryLinearModesResult`) and Workspace (`LinearModesResult`)
+  expose the same public values and the same evidence, bit for bit; a
+  Workspace result reads the same after `run.close()` and from a fresh process
+  with `run.resolve(run.original, LinearModesSpec())`.
+- A failing call raises its typed error in both storage modes, with the same
+  kind, stage and evidence.
+
+## Failures
+
+| Input | Outcome |
+| --- | --- |
+| A View with `ptc()`, `transform_pair()` or `retain()` | `SCNSimValidationError`, stage `preflight` |
+| A Plan with a resistor or a transmission line | `SCNSimValidationError`, stage `preflight`, evidence `models` |
+| A `ParameterSpace` | `RuntimePreparationError`, stage `preflight` |
+| `C` not positive definite (for example a node with no capacitance) | `UnsupportedSingularCapacitanceForLinearModes`, stage `linear_modes_capacitance_factor` |
+| A nonzero mode whose computed eigenvalue is not positive | `NumericalResolutionUnresolved`, stage `linear_modes_spectrum` |
+
+`LinearModesSpec` has no selector, so it cannot be a Sensitivity quantity or an
+optimization objective. A singular `C` is never regularized; supply the
+missing capacitance, or remove the node, instead.
+
+For usage, see the [linear modes guide](../guides/linear-modes.qmd).

@@ -60,3 +60,13 @@ Q(ω) = K - ω² C
 4. 確認根證書（root certificate）只對符合單根條件的候選發出。重複模態（repeated modes）、頻率斜率為零的案例，以及無法解析的留數耦合（residue coupling）都維持未解析狀態。
 
 例如，兩個相同且未耦合的 80 fF／8 nH 諧振器在 6.3 GHz 錨點無法唯一決定單根。其他案例使用非零交叉支路但頻率斜率為零，或以 1e-300 F 電容搭配 1e300 H 與 2e300 H 電感；後者的留數耦合無法解析。來源：[test_root_certificates.py](../test_root_certificates.py)。
+
+## 電容網路與線性模態
+
+`capacitance_network` 將輸入的 Maxwell 矩陣原樣加入節點電容；`LinearModesSpec` 在原始節點基底上求解 `K v = ω² C v`。
+
+1. 以 `StaticCapacitanceSpec` 讀回一個四端網路的編譯電容：網路含一個正的非對角項與一個接地端點，另有兩顆額外電容與一個未命名節點。每個元素都必須逐位元等於輸入值加上每顆額外電容各一次，順序為編譯節點順序，並以模態結果的 bus 名稱標示。
+2. 單一 LC、經網路矩陣電容耦合的兩個 LC，以及由一顆電感相連的浮接對，與以相同 binary64 原始量計算的 50 位 Decimal 基準比較。頻率與形狀使用 `error/(κ ε) ≤ 100`；`κ` 將每個特徵值與形狀對每個網路元素、電容與電感的一階變化相加。浮接對必須回報一個零頻模態。
+3. 確認記憶體與 Workspace 結果逐位元相同（含關閉後與新程序讀回）；沒有電容的節點在兩種模式丟出相同的型別化錯誤；縮減 View、掃描、電阻與不支援的矩陣都被拒絕。
+
+來源：[test_linear_modes.py](../test_linear_modes.py)。

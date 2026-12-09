@@ -59,3 +59,13 @@ A root is a frequency satisfying a selected network equation. A pole is a comple
 4. Check that a root certificate is emitted only for a candidate satisfying the simple-root conditions. Repeated modes, zero-frequency-slope cases, and unresolved residue coupling remain unresolved.
 
 For example, two identical uncoupled 80 fF / 8 nH resonators at the 6.3 GHz anchor do not define a unique simple root. Other cases use a constant nonzero cross branch with zero frequency slope, or a 1e-300 F capacitance paired with 1e300 H and 2e300 H inductances; residue coupling is unresolved in the latter case. Source: [`test_root_certificates.py`](test_root_certificates.py).
+
+## Capacitance networks and linear modes
+
+A `capacitance_network` stamps a supplied Maxwell matrix into the nodal C, and `LinearModesSpec` solves `K v = ω² C v` on the original node basis.
+
+1. Read the compiled C back through `StaticCapacitanceSpec` for a four-terminal network with a positive off-diagonal entry, a grounded terminal, two extra capacitors and an unnamed node. Every entry must equal the supplied value plus each extra capacitor once, bit for bit, in the compiled node order, with the bus labels of the mode result.
+2. Compare a single LC, two LCs coupled through a network matrix, and a floating pair joined by one inductor with a 50-digit Decimal oracle of the same binary64 primitives. Frequencies and shapes use `error/(κ ε) ≤ 100`; `κ` sums the first-order change of each eigenvalue and shape over every network entry, capacitor and inductor. The floating pair must report one zero-frequency mode.
+3. Check that Memory and Workspace results agree bit for bit, also after close and from a fresh process; that a node with no capacitance raises the same typed error in both; and that reduced Views, sweeps, resistors and unsupported matrices are refused.
+
+Source: [`test_linear_modes.py`](test_linear_modes.py).

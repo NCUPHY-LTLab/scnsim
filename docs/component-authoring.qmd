@@ -596,6 +596,16 @@ Its pins are `"terminal_1"` and `"terminal_2"`. The expansion contains
 `C_1G`, `C_2G`, and `C_12`; it does not collapse all three into one series or
 mutual capacitor. Both ground branches bind the Plan's canonical ground.
 
+### Capacitance network
+
+`capacitance_network(id=..., terminals=(...), matrix=..., reference="ground")`
+adds a constant N×N Maxwell capacitance matrix, for example one extracted by an
+electrostatic solver, as one component. Its pins are the names in `terminals`,
+in matrix-row order, and are bound with `link()` or `ground_pins()`. The matrix
+is stamped into the nodal C as it is: no sign is clipped and no diagonal is
+rebuilt. The [Capacitance Network and Linear Modes Contract](contracts/linear-modes.qmd)
+defines its convention, validation and the linear modes it serves.
+
 ### Finite-loop symmetric SQUID
 
 `symmetric_squid` is an explicit two-junction finite-loop component:

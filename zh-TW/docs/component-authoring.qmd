@@ -199,6 +199,10 @@ Direct 支援完整已驗證 R/L/G/C，不暗中丟棄、對角化或近似宣�
 
 接腳是 `"terminal_1"`、`"terminal_2"`。展開包含 `C_1G`、`C_2G`、`C_12`，不將三者合併成單一串聯或互電容；兩條接地支路綁定 Plan 標準接地。
 
+### 電容網路
+
+`capacitance_network(id=..., terminals=(...), matrix=..., reference="ground")` 把一份固定的 N×N Maxwell 電容矩陣（例如靜電求解器的萃取結果）加成一個元件。接腳名稱就是 `terminals`，依矩陣列順序，用 `link()` 或 `ground_pins()` 連接。矩陣原樣加入節點電容：不裁切正負號，也不重建對角項。慣例、檢查與它所服務的線性模態，見[電容網路與線性模態契約（英文）](/en/docs/contracts/linear-modes.html)。
+
 ### 有限迴路對稱 SQUID
 
 `symmetric_squid` 是明確雙接面有限迴路元件：

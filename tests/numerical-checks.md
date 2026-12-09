@@ -22,7 +22,7 @@ Here `κ` (`condition_bound`) estimates how the fixture’s equations affect err
 
 Actual operator and solve backward residuals use `256 * (n + 1) * float64_epsilon`. Exact checks separately compare shapes, ordering, encoded values, unit projections, binary64 bits, and saved-result fields. A zero oracle normalization does not receive an added epsilon floor.
 
-These checks apply to the small declared fixtures described on the topic pages. The current suite has no dedicated numerical regression for `StaticCapacitance`; the 120-case Golden comparison and performance runs are not part of default CI.
+These checks apply to the small declared fixtures described on the topic pages. `StaticCapacitance` is checked only through the capacitance-network read-back in [`test_linear_modes.py`](test_linear_modes.py); the 120-case Golden comparison and performance runs are not part of default CI.
 
 ## Verification families
 

@@ -1,0 +1,121 @@
+---
+title: "Compute Linear Modes from a Capacitance Matrix"
+subtitle: "Bind an extracted Maxwell matrix to a Plan and read its mode frequencies and node shapes"
+toc-depth: 2
+---
+
+The [Capacitance Network and Linear Modes Contract](../contracts/linear-modes.qmd)
+defines the API, its supported circuits and its failures. This guide builds one
+small circuit: a three-terminal Maxwell matrix from an electrostatic solver, two
+junction inductances, and one extra capacitor declared separately. It then
+checks the assembled capacitance and reads the modes.
+
+## Bind the Maxwell matrix to Plan buses
+
+The matrix rows follow `terminals`. Each terminal is a pin of the network and is
+linked to the Plan bus that names the physical node. Values are in farads,
+relative to ground, in the Maxwell convention: negative off-diagonal entries are
+the mutual capacitances.
+
+```python
+import numpy as np
+from scnsim import CircuitPlan, CircuitRun, LinearModesSpec, StaticCapacitanceSpec, components, units as u
+
+maxwell = np.array([
+    [ 92.0, -4.0, -1.5],
+    [ -4.0, 88.0, -6.0],
+    [ -1.5, -6.0, 70.0],
+]) * u.fF
+
+plan = CircuitPlan(id="two_qubits_and_coupler")
+network = plan.add(components.capacitance_network(
+    id="extracted_c", terminals=("pad_a", "pad_b", "coupler"), matrix=maxwell,
+))
+buses = {name: plan.bus(id=name) for name in ("pad_a", "pad_b", "coupler")}
+for name, bus in buses.items():
+    plan.link(id="bind_" + name, endpoints=(bus, network.pin(name)))
+```
+
+The matrix must be exactly symmetric. If the extractor returns a nearly
+symmetric matrix, symmetrize it explicitly before passing it, for example
+`(maxwell + maxwell.T) / 2`.
+
+## Add inductive branches and other capacitance
+
+Inductors, junctions and further capacitors are ordinary components. A
+capacitor that the extraction did not include is declared once, beside the
+network.
+
+```python
+for name, inductance in (("pad_a", 12.0), ("pad_b", 11.0), ("coupler", 4.0)):
+    junction = plan.add(components.josephson_junction(
+        id="jj_" + name, josephson_inductance=inductance * u.nH,
+    ))
+    plan.branch(id="jj_" + name + "_branch", at=buses[name], elements=(junction,), end=plan.ground)
+extra = plan.add(components.capacitor(id="bond_pad", capacitance=5.0 * u.fF))
+plan.branch(id="bond_pad_branch", at=buses["coupler"], elements=(extra,), end=plan.ground)
+```
+
+## Check the assembled capacitance
+
+`StaticCapacitanceSpec()` on the original View reads the compiled nodal C back.
+It equals the supplied matrix with the extra capacitor added once to the
+coupler diagonal. Its rows are compiled node IDs; the mode result below names
+the same IDs by bus.
+
+```python
+run = CircuitRun(plan=plan, storage="memory")
+static = run.evaluate(run.original, StaticCapacitanceSpec())
+modes = run.evaluate(run.original, LinearModesSpec())
+
+labels = dict(zip(modes.node_ids, modes.nodes))
+assert tuple(static.row_coordinates) == modes.node_ids
+print([labels[node] for node in static.row_coordinates])
+print(static.matrix.to("fF"))
+```
+
+## Read the modes
+
+```python
+print(modes.frequencies.to("GHz"))          # ascending, nonzero modes only
+print(modes.zero_frequency_count)           # 0: every node reaches ground inductively
+for k, frequency in enumerate(modes.frequencies.to("GHz")):
+    shape = modes.shapes[:, k].to("V").magnitude
+    print(f"{frequency:.4f}", dict(zip(modes.nodes, np.round(shape, 1).tolist())))
+print(modes.residuals)                      # per-mode backward error, evidence only
+run.close()
+```
+
+Each shape column is the node voltage relative to ground, scaled so that
+`vᵀ C v = 1 J` and signed so that its largest component is positive. The shapes
+are relative; multiply by an amplitude of your choice. A node that has no
+inductive path to ground, alone or with others, adds one zero-frequency mode:
+it is counted in `zero_frequency_count` and left out of `frequencies`.
+
+## Save and read the result again
+
+With a Workspace the same call stores the result. A new Run on the same Plan
+and Workspace reads it back with `resolve()`, with the same values bit for bit
+as a memory Run.
+
+```python
+from pathlib import Path
+
+run = CircuitRun(plan=plan, workspace=Path("modes-workspace"))
+saved = run.evaluate(run.original, LinearModesSpec())
+run.close()
+
+run = CircuitRun(plan=plan, workspace=Path("modes-workspace"))
+again = run.resolve(run.original, LinearModesSpec())
+run.close()
+assert again.frequencies.magnitude.tobytes() == modes.frequencies.magnitude.tobytes()
+```
+
+## What is refused
+
+`LinearModesSpec` accepts only `run.original` and one parameter point. A View
+reduced with `ptc()`, `transform_pair()` or `retain()`, a `ParameterSpace`, a
+Plan with a resistor or a transmission line, and a parameterized network matrix
+are refused before any computation. A nodal C that is not positive definite,
+for example a node joined only by inductors, raises
+`UnsupportedSingularCapacitanceForLinearModes`; nothing is regularized.

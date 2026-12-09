@@ -38,13 +38,18 @@
   description: "Evaluate finite compiled capacitance matrices and zero-charge reductions."
   topic: run
   order: 7
+- title: "Capacitance network and linear modes"
+  path: "linear-modes.qmd"
+  description: "Bind a Maxwell matrix and read every mode of a lossless lumped circuit."
+  topic: run
+  order: 8
 - title: "Benchmark"
   path: "../guides/benchmark.qmd"
   description: "Separate preparation, numerical work, storage, and public-call clocks."
   topic: run
-  order: 8
+  order: 9
 - title: "Workspace evidence v4"
   path: "workspace-evidence-v4.qmd"
   description: "Read exact binary columns, fixed results and old-format rejection."
   topic: run
-  order: 9
+  order: 10
