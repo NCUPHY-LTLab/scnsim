@@ -88,7 +88,6 @@ UNCOVERED = {
     ("numerics/native_coupling.py", "custom_jvp", "branch_sqrt"):
         "no independent second-order oracle for the residue-normalized coupling derivative",
     **{("numerics/native_sparse.py", kind, name): _NOT_REACHED for kind, name in (
-        ("jvp", "_primal_archive_p"), ("transpose", "_primal_archive_p"),
         ("transpose", "_batch_solve_p"), ("jvp", "_residual_solve_p"),
         ("jvp", "_batch_residual_solve_p"), ("transpose", "_residual_solve_p"),
         ("transpose", "_batch_residual_solve_p"))},

@@ -447,8 +447,8 @@ def compile_native_transfer(declaration, frequency_program, *, precision, view_i
             return jnp.asarray(sign, dtype=cd)
         return sign * determinant(Y[jnp.asarray(rows)[:, None], jnp.asarray(columns)[None, :]])
 
-    # Keep scalar Newton early exits under vmap. Pinned checkify supports
-    # scan-of-scalar-while, while a batched while predicate is unsupported.
+    # Keep scalar Newton early exits under vmap: each lane runs its own scalar
+    # while loop, so a lane stops when it has converged.
     # The outer implicit custom JVP remains the derivative authority; no AD
     # transformation differentiates this primal iteration implementation.
     from .certificate_forms import sequential_primal

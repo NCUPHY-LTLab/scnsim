@@ -12,11 +12,6 @@ is to fail and ``checkify.check`` where a foreign check is to fail. The
 evidence object is opaque. It is handed to ``scnsim.numerics.frame_evidence``
 and compared as a pytree of arrays, and its rows are named by role, stage,
 derivative order and dependency.
-
-``CurrentTransportWrapperTests`` is the one exception. It tests a private
-function of the interface's implementation on JAX's ``Error`` with wrappers
-built by hand, because no checked call returns a malformed one. Issue 48
-deletes that function and the class in its last step.
 """
 from __future__ import annotations
 
@@ -55,8 +50,6 @@ CONVERGING = pinned.padded((RUN, RUN))
 FAILING = pinned.padded((RUN, SINGULAR_MATRIX, RUN))
 FOREIGN_MESSAGE = 'a check that SCNSim does not own'
 EVERY_KIND = tuple(FrameKind)
-# The kinds that accept evidence with lanes.
-LANE_KINDS = (FrameKind.LANES, FrameKind.PRIMAL_PROJECTION, FrameKind.DERIVATIVE_PROJECTION)
 
 
 def response_solve(values, rhs):
@@ -148,8 +141,7 @@ class NativeFailureRoutingTests(pinned.CertificateTestCase):
             with self.subTest(failing=failing):
                 evidence = frame(response_solve, matrices(failing), right_hand_sides(failing),
                                  lanes=not isinstance(failing, bool))
-                self.assert_not_raised_and_unchanged(
-                    evidence, EVERY_KIND if isinstance(failing, bool) else LANE_KINDS)
+                self.assert_not_raised_and_unchanged(evidence, EVERY_KIND)
                 call = rows_of(evidence)
                 # One row, which names the response and holds the stage as
                 # status in exactly the lanes that failed.
@@ -160,16 +152,15 @@ class NativeFailureRoutingTests(pinned.CertificateTestCase):
 
     def test_equation_failures_of_a_sequentially_mapped_body_stay_evidence(self):
         frames = (
-            ('one call', newton_frame(FAILING), EVERY_KIND, failed(3)),
-            ('lanes of the call', newton_frame((CONVERGING, FAILING)), LANE_KINDS,
-             [SOLVED, failed(3)]),
+            ('one call', newton_frame(FAILING), failed(3)),
+            ('lanes of the call', newton_frame((CONVERGING, FAILING)), [SOLVED, failed(3)]),
             # The lanes are inside the frame here, so the frame itself has none.
             ('lanes inside the call', newton_frame((CONVERGING, FAILING), inner_lanes=True),
-             EVERY_KIND, [SOLVED, failed(3)]),
+             [SOLVED, failed(3)]),
         )
-        for label, evidence, kinds, expected in frames:
+        for label, evidence, expected in frames:
             with self.subTest(frame=label):
-                self.assert_not_raised_and_unchanged(evidence, kinds)
+                self.assert_not_raised_and_unchanged(evidence, EVERY_KIND)
                 call = rows_of(evidence)
                 self.assert_row_names(call, [NEWTON_ROW])
                 self.assert_entries(self.row(call, NEWTON_ROW), expected)
@@ -191,12 +182,13 @@ class NativeFailureRoutingTests(pinned.CertificateTestCase):
         for label, evidence in frames:
             with self.subTest(frame=label):
                 before = bits(evidence)
-                # What the frame raises when nothing is set aside as evidence.
+                # What the frame raises when nothing is set aside as evidence:
+                # the foreign check, which goes first.
                 original = raised_by(frame_evidence.raise_any_failure, evidence)
-                self.assertIsNotNone(original)
-                self.assertEqual(
-                    raised_by(frame_evidence.raise_foreign, evidence, frame=FrameKind.LANES),
-                    original)
+                self.assertEqual(original[1], 'FailedCheckError')
+                for kind in EVERY_KIND:
+                    self.assertEqual(raised_by(frame_evidence.raise_foreign, evidence, frame=kind),
+                                     original)
                 self.assertEqual(bits(evidence), before)
 
     def test_frame_without_a_failure_raises_nothing(self):
@@ -207,67 +199,17 @@ class NativeFailureRoutingTests(pinned.CertificateTestCase):
             newton_frame((CONVERGING, CONVERGING)),
         )
         for evidence in frames:
-            self.assert_not_raised_and_unchanged(evidence, LANE_KINDS)
+            self.assert_not_raised_and_unchanged(evidence, EVERY_KIND)
             self.assertIsNone(frame_evidence.raise_any_failure(evidence))
 
     def test_raising_any_failure_raises_an_equation_failure_with_its_text(self):
         evidence = frame(response_solve, SINGULAR, RHS)
         with self.assertRaises(checkify.JaxRuntimeError) as raised:
             frame_evidence.raise_any_failure(evidence)
-        # The message ends with the site of the equation, which no test but
-        # SiteAndRowOrderTests pins.
-        self.assertRegex(str(raised.exception),
-                         rf'^sparse primal equation status {RESPONSE_STAGE} at site \(.*\)$')
-        self.assertEqual(type(raised.exception.__cause__).__name__, 'SparseEquationCheck')
-
-
-class CurrentTransportWrapperTests(unittest.TestCase):
-    """A wrapper that cannot be read as equation failures is not admitted as one.
-
-    On JAX's ``Error`` a failure with lanes arrives as a ``BatchedError`` and
-    one from a sequentially mapped body as an ``ArchivedPrimalCheck``. The
-    interface admits them as owned only when every failure inside is an
-    equation failure, and refuses what it cannot read.
-    """
-
-    def setUp(self):
-        from jax._src.checkify import BatchedError
-        from scnsim.numerics.native_sparse import ArchivedPrimalCheck, SparseEquationCheck
-        self.batched, self.archived = BatchedError, ArchivedPrimalCheck
-        self.equation = SparseEquationCheck(
-            None, (256,), 'primal', RESPONSE_STAGE, 0, RESPONSE, np.int32(RESPONSE_STAGE),
-            np.float64(np.inf), np.float64(np.inf), np.float64(np.inf), np.bool_(True))
-
-    def archive(self, exception):
-        values, tree = jax.tree.flatten(exception)
-        # An archive adds the lane presence and the lane code to the payload.
-        return self.archived(tree, (*values, np.bool_(True), np.int32(1)))
-
-    def test_wrappers_of_equation_failures_are_admitted(self):
-        admitted = frame_evidence._is_equation_failure
-        self.assertTrue(admitted(self.equation))
-        self.assertTrue(admitted(self.batched({(0,): self.equation, (2,): self.equation})))
-        self.assertTrue(admitted(self.archive(self.equation)))
-        self.assertTrue(admitted(self.batched({(0,): self.archive(self.equation)})))
-
-    def test_unreadable_wrappers_and_other_failures_are_refused(self):
-        admitted = frame_evidence._is_equation_failure
-        self.assertFalse(admitted(None))
-        empty = self.batched({(0,): self.equation})
-        empty.error_mapping.clear()
-        self.assertFalse(admitted(empty))
-        mislabelled = self.batched({(0,): self.equation})
-        mislabelled.error_mapping['not a lane'] = self.equation
-        self.assertFalse(admitted(mislabelled))
-        truncated = self.archive(self.equation)
-        truncated.payload = ()
-        self.assertFalse(admitted(truncated))
-        foreign = frame(response_solve_beside_check, VALUES, RHS, np.bool_(False))
-        with self.assertRaises(checkify.JaxRuntimeError) as raised:
-            frame_evidence.raise_any_failure(foreign)
-        check = raised.exception.__cause__
-        self.assertFalse(admitted(check))
-        self.assertFalse(admitted(self.batched({(0,): self.equation, (1,): check})))
+        # The message ends with the site of the equation: the frame's first.
+        self.assertEqual(str(raised.exception),
+                         f'sparse primal equation status {RESPONSE_STAGE} at site (0,)')
+        self.assertIsNone(raised.exception.__cause__)
 
 
 if __name__ == '__main__':

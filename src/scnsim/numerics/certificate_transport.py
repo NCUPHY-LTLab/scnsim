@@ -11,13 +11,29 @@ or adjoint solve that JAX's own derivative rules created.
   traced program equation by equation and records every certificate in a
   ledger. Control flow that holds an equation is emitted again through
   ``jax.lax`` with the ledger slots as extra branch outputs or loop carry.
+  Every equation it records is bound again marked as recorded; the lowering
+  of an equation that is not marked refuses (``refuse_unrecorded``), so an
+  equation the pass could not reach stops the compilation instead of losing
+  its certificate.
 - ``Ledger`` is a pytree of static entry keys and array slots. It is an output
   and an input of ``jax.jit``, ``jax.tree.map`` slices one lane of it, and
   ``absent_evidence`` builds the value of a frame that did not run.
 - ``derivative_gate`` and ``attach_evidence`` are identities that keep a fact
   on the data path where no equation output carries it.
 - ``ledger_certificates`` and ``ledger_availability`` read a returned ledger
-  on the host, as the rows the current transport gives.
+  on the host as rows and facts; ``after_completed`` puts the ledgers of
+  completed frames in front of the ledger of the frame that consumes them.
+
+``site`` and the order of entries (Issue 48, decision 1): the ``site`` of a
+certificate row is ``(n,)``, where ``n`` counts SCNSim's equations of its frame
+from 0 in program order, and that of an availability fact is ``(n,)`` counted
+the same way among the frame's facts. Program order is the order of the traced
+program, depth first: an equation in a branch, a loop body or a jitted call
+counts once, at its place; the branches of a ``cond`` count in branch order; a
+primitive that solves several equations counts each of them; the entries a
+sequentially mapped body hands over count, in their own order, at the place of
+the mapped call. Rows and facts are stored in that order. Neither depends on
+the equations JAX adds to a traced program.
 
 Checks SCNSim does not own (``checkify.check``, ``checkify.debug_check``) stay
 with JAX's public ``checkify`` and return as its public ``Error``.
@@ -28,14 +44,11 @@ the operand order of ``scan``, and the primitive name ``custom_vmap_call``.
 
 Not owned here: the equation primitives and their rules, the status reducers
 that decide failure kind, stage and order, and what consumers make of the
-rows. Issue 48 replaces the transport in ``native_sparse.py`` with this
-module; until its last step both exist and no caller uses this one.
+rows.
 """
 from __future__ import annotations
 
 from collections.abc import Iterator
-import contextlib
-import contextvars
 from dataclasses import dataclass, replace
 from typing import Any, NamedTuple
 
@@ -115,8 +128,7 @@ def certified_sequential_primal(function):
 
 def _functionalize_foreign_checks(function, operands):
     """Let public ``checkify`` return the checks SCNSim does not own as its ``Error``."""
-    with _recording_equations():
-        return checkify.checkify(function, errors=checkify.user_checks)(*operands)
+    return checkify.checkify(function, errors=checkify.user_checks)(*operands)
 
 
 def _evaluate(program, operands, *, path, slots):
@@ -143,13 +155,13 @@ def _evaluate_equation(equation, inputs, site, slots):
     """Evaluate one equation at ``site``; return its outputs and the slots after it."""
     primitive = equation.primitive
     if primitive in _equation_schemas:
-        outputs = list(primitive.bind(*inputs, **equation.params))
+        outputs = list(primitive.bind(*inputs, **{**equation.params, RECORDED: True}))
         return outputs, _record_equation(slots, equation, site, outputs)
     if primitive is derivative_gate_p:
         value, unavailable = inputs
         return [value], _record_gate(slots, equation, site, unavailable)
     if primitive is evidence_attach_p:
-        return _read_attached_evidence(equation, inputs, slots)
+        return _read_attached_evidence(equation, inputs, site, slots)
     if not _encloses_recorded(equation):
         return _rebind(equation, inputs), slots
     if primitive in _ENCLOSING_RULES:
@@ -357,7 +369,7 @@ def _slot_shapes(written_by, *operand_shapes):
 
 def _carried_slots(slots, shapes):
     """The slots a body may write, in a fixed order: those held so far, else absent."""
-    keys = sorted(shapes, key=_row_order)
+    keys = sorted(shapes, key=_program_order)
     return keys, tuple(slots[key] if key in slots else Slot.absent(shapes[key]) for key in keys)
 
 
@@ -385,26 +397,25 @@ class Evidence(NamedTuple):
 
 @dataclass(frozen=True, slots=True)
 class EquationKey:
-    """The static identity of one equation's certificate."""
+    """The static identity of one equation's certificate.
+
+    While the pass runs, ``site`` is the path of the equation in the traced
+    program; the ledger of a finished frame holds its ``site`` (module
+    docstring).
+    """
     site: tuple
     role: str
     stage: int
     derivative_order: int
     dependency: tuple
-    # Shape and dtype text of each array of the slot; part of today's row order.
-    descriptors: tuple
-    # The entry reached this frame through attached evidence.
-    archived: bool = False
 
 
 @dataclass(frozen=True, slots=True)
 class AvailabilityKey:
-    """The static identity of one derivative-availability fact."""
+    """The static identity of one derivative-availability fact; ``site`` as for an equation."""
     site: tuple
     dependency: tuple
     reason: str
-    descriptors: tuple
-    archived: bool = False
 
 
 class Slot(NamedTuple):
@@ -480,13 +491,70 @@ def absent_evidence(shape):
 
 
 def _ledger_of(slots) -> Ledger:
-    keys = sorted(slots, key=_row_order)
-    return Ledger(keys, tuple(slots[key] for key in keys))
+    """The ledger of a finished frame: its entries in program order, each with its ``site``."""
+    keys = sorted(slots, key=_program_order)
+    return Ledger(_numbered(keys), tuple(slots[key] for key in keys))
+
+
+def _numbered(keys) -> tuple:
+    """``keys`` with ``site`` set to their position among the entries of their kind."""
+    counts = {EquationKey: 0, AvailabilityKey: 0}
+    numbered = []
+    for key in keys:
+        numbered.append(replace(key, site=(counts[type(key)],)))
+        counts[type(key)] += 1
+    return tuple(numbered)
+
+
+def after_completed(consumer: Evidence, completed) -> Evidence:
+    """The evidence of a frame that consumes the packets of ``completed`` frames.
+
+    A frame that continues from the packets of root branches completed by
+    earlier calls owns their certificates as well. Their entries come first,
+    frame by frame, as if the consuming frame had recorded them before its
+    own, and every entry gets its ``site`` in the joined frame. Arrays are not
+    changed. The foreign checks are those of ``consumer``: a completed frame's
+    own were raised when it returned.
+    """
+    ledgers = (*(frame.ledger for frame in completed), consumer.ledger)
+    keys = tuple(key for ledger in ledgers for key in ledger.keys)
+    slots = tuple(slot for ledger in ledgers for slot in ledger.slots)
+    return Evidence(Ledger(_numbered(keys), slots), consumer.foreign)
 
 
 # ---------------------------------------------------------------------------
 # Reading a returned ledger on the host.
 # ---------------------------------------------------------------------------
+@dataclass(frozen=True, slots=True)
+class SparseCertificate:
+    """One certificate row: the labels of an equation and its five arrays with ``present``."""
+    site: tuple
+    role: str
+    stage: int
+    status: Any
+    eta: Any
+    residual_numerator: Any
+    residual_denominator: Any
+    performed: Any
+    present: Any  # The equation was executed; a site that did not run is absent.
+    derivative_order: int
+    dependency: tuple
+    basis_kind: str | None = None
+    basis_indices: tuple = ()
+    work_index: int | None = None
+    frequency_source_index: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class DerivativeAvailability:
+    """One derivative-availability fact."""
+    site: tuple
+    dependency: tuple
+    reason: str
+    available: Any
+    present: Any
+
+
 # What ``available`` reads where a fact is absent: no rule said the derivative
 # is unavailable.
 AVAILABLE_WHERE_ABSENT = True
@@ -500,10 +568,6 @@ def ledger_certificates(ledger: Ledger, *, basis_kind=None, basis_indices=(), wo
     A row keeps the lane axes of its frame. Where a site was not executed its
     status is 0, its residual numbers are NaN and ``performed`` is false.
     """
-    # The row types stay with the current transport until Issue 48 removes it.
-    # That module imports this one, so this import cannot be at the top.
-    from .native_sparse import SparseCertificate
-
     basis_indices = _checked_basis(basis_kind, basis_indices)
     # A projection can run after the execution thread has left its precision
     # scope. The local scope keeps the returned bits: 32-bit stays 32-bit.
@@ -532,8 +596,6 @@ def ledger_availability(ledger: Ledger):
     ``present`` tells where the rule that states the fact ran. Where it did
     not, ``available`` reads ``AVAILABLE_WHERE_ABSENT``.
     """
-    from .native_sparse import DerivativeAvailability  # See ledger_certificates.
-
     with jax.enable_x64(True):
         facts = []
         for key, slot in ledger.entries():
@@ -622,7 +684,7 @@ def _record_equation(slots, equation, site, outputs):
         role, stage, derivative_order = _group_label(group, equation.params)
         key = EquationKey(
             _group_site(site, ordinal) if schema.groups else site, role, stage, derivative_order,
-            equation.params.get('dependency', ()), _descriptors(certificate))
+            equation.params.get('dependency', ()))
         status = certificate[0]
         slots = _record(slots, key, Slot(jnp.any(status != 0), jnp.bool_(True), certificate))
     return slots
@@ -648,20 +710,24 @@ def _group_label(group: CertificateGroup, params) -> tuple[str, int, int]:
 
 
 def _record_gate(slots, equation, site, unavailable):
-    key = AvailabilityKey(site, equation.params['dependency'], equation.params['reason'],
-                          _descriptors((unavailable,)))
+    key = AvailabilityKey(site, equation.params['dependency'], equation.params['reason'])
     return _record(slots, key, Slot(unavailable, jnp.bool_(True), (~unavailable,)))
 
 
-def _read_attached_evidence(equation, inputs, slots):
-    """Record attached evidence in this frame and return the packet it travelled with."""
+def _read_attached_evidence(equation, inputs, site, slots):
+    """Record attached evidence in this frame and return the packet it travelled with.
+
+    Each entry is recorded at the path of the attachment followed by the
+    entry's ``site`` in the body it came from, so the entries keep their own
+    order at the place of the attachment.
+    """
     packet_count = equation.params['packet_count']
     evidence = equation.params['evidence_tree'].unflatten(inputs[packet_count:])
     for key, slot in evidence.ledger.entries():
         # The attached arrays have a lane axis. Which execution a loop of this
         # frame keeps is decided for all lanes together, as for any other slot.
-        archived = replace(key, archived=True, descriptors=_archived_descriptors(slot))
-        slots = _record(slots, archived, Slot(jnp.any(slot.failed), slot.present, slot.values))
+        attached = replace(key, site=site + key.site)
+        slots = _record(slots, attached, Slot(jnp.any(slot.failed), slot.present, slot.values))
     if jax.tree.leaves(evidence.foreign):
         checkify.check_error(evidence.foreign)
     return list(inputs[:packet_count]), slots
@@ -674,15 +740,10 @@ def _record(slots, key, execution: Slot):
 
 
 # ---------------------------------------------------------------------------
-# Site labels and row order, as the current transport defines them. Issue 48
-# (decision 1) redefines both in its last step; only this section changes then.
+# Paths while the pass runs, and program order.
 # ---------------------------------------------------------------------------
 def _equation_site(path, index) -> tuple:
-    """The label of equation ``index`` of the program at ``path``.
-
-    Today ``index`` counts all equations of the traced program, JAX's own
-    included.
-    """
+    """The path of equation ``index`` of the program at ``path``."""
     return path + (index,)
 
 
@@ -692,81 +753,43 @@ def _program_path(site, parameter, ordinal=None) -> tuple:
 
 
 def _group_site(site, ordinal) -> tuple:
-    """The label of equation ``ordinal`` of a primitive that solves several."""
+    """The path of equation ``ordinal`` of a primitive that solves several."""
     return site + ('equation', ordinal)
 
 
-# Today's rows are sorted by the text of the check and effect classes of the
-# current transport, then by the slot's array descriptors, and only then by
-# site, dependency and the remaining labels. The names are kept as text so
-# that stored rows keep their order while both transports exist.
-_CURRENT_TRANSPORT = 'scnsim.numerics.native_sparse'
-_CURRENT_CLASS_NAMES = {  # (key type, archived) -> (check class, effect class)
-    (EquationKey, False): ('SparseEquationCheck', 'SparseCertificateEffect'),
-    (AvailabilityKey, False): ('DerivativeUnavailableCheck', 'DerivativeAvailabilityEffect'),
-    (EquationKey, True): ('ArchivedPrimalCheck', 'ArchivedSparseEffect'),
-    (AvailabilityKey, True): ('ArchivedPrimalCheck', 'ArchivedAvailabilityEffect'),
-}
+def _program_order(key: EquationKey | AvailabilityKey) -> tuple:
+    """The sort key that puts the entries of a frame in program order.
 
-
-def _row_order(key: EquationKey | AvailabilityKey) -> tuple:
-    """The sort key that puts the entries of a frame in row order."""
-    check, effect = _CURRENT_CLASS_NAMES[type(key), key.archived]
-    if isinstance(key, EquationKey):
-        labels = (key.role, key.stage, key.derivative_order, '')
-    else:
-        labels = ('', -1, -1, key.reason)
-    return (f"<class '{_CURRENT_TRANSPORT}.{check}'>", key.descriptors, _CURRENT_TRANSPORT, effect,
-            repr(key.site), repr(key.dependency), *labels)
-
-
-def _descriptors(arrays) -> tuple:
-    return tuple(_descriptor(jax.typeof(array).shape, jax.typeof(array).dtype) for array in arrays)
-
-
-def _archived_descriptors(slot: Slot) -> tuple:
-    """The descriptors of an attached slot.
-
-    The current transport archives two more arrays with a slot, the lane
-    presence and the lane check code (64-bit in the pass's precision scope),
-    and they take part in its row order.
+    A path alternates positions (integers) and the names of the parameters
+    that hold nested programs; entries that share a prefix are ordered by the
+    first element where their paths differ.
     """
-    lanes = jax.typeof(slot.present).shape
-    return _descriptors(slot.values) + (_descriptor(lanes, 'bool'), _descriptor(lanes, 'int64'))
-
-
-def _descriptor(shape, dtype) -> tuple:
-    return tuple(shape), str(dtype)
+    return (tuple((0, element, '') if isinstance(element, int) else (1, 0, element)
+                  for element in key.site), isinstance(key, AvailabilityKey))
 
 
 # ---------------------------------------------------------------------------
-# Standing beside the current transport.
+# The lowering guard.
 # ---------------------------------------------------------------------------
-_pass_is_recording = contextvars.ContextVar('scnsim_certificate_pass_is_recording', default=False)
+# The parameter the pass sets on every equation it has recorded.
+RECORDED = 'recorded'
 
 
-def pass_records_equations() -> bool:
-    """Whether the pass is functionalizing a program whose equations it has recorded.
+def refuse_unrecorded(lowering):
+    """Wrap the lowering rule of an equation primitive so that it lowers recorded equations only.
 
-    The current transport registers rules for the equation primitives in
-    JAX's check table. Public ``checkify`` runs them too, and they would
-    return an equation failure as if it were a foreign check. They ask this
-    function and stand down. Issue 48 removes them, and this function, in its
-    last step.
+    An equation that reaches lowering without the pass having recorded it,
+    because a JAX primitive the pass passes through hid it or because no
+    certified frame encloses it, would lose its certificate. Its compilation
+    stops with ``CertificateTransportError`` instead.
     """
-    return _pass_is_recording.get()
-
-
-@contextlib.contextmanager
-def _recording_equations():
-    # JAX caches the functionalized form of a loop body or branch by the
-    # program object, not by this state. That is safe here: a body that holds
-    # an equation was emitted by the pass itself, so no other caller has it.
-    token = _pass_is_recording.set(True)
-    try:
-        yield
-    finally:
-        _pass_is_recording.reset(token)
+    def lower(context, *operands, **params):
+        if not params.pop(RECORDED, False):
+            raise CertificateTransportError(
+                'an SCNSim equation reached lowering without being recorded by the certificate '
+                'pass: certify the complete transformed function that holds it')
+        return lowering(context, *operands, **params)
+    return lower
 
 
 # ---------------------------------------------------------------------------
@@ -784,9 +807,6 @@ def derivative_gate(value, available, *, dependency, reason):
     false. ``available`` is one boolean; lanes of an inner ``vmap`` share one
     fact, which holds only if it holds in every lane.
     """
-    # Two equations, `not` and the gate: as many as the current transport's
-    # derivative_available emits, so the equations around a call site keep
-    # their position when it changes form.
     if jnp.shape(available) != ():
         raise TypeError('derivative gate takes one boolean, not an array of them')
     unavailable = ~jnp.asarray(available, dtype=jnp.bool_)
@@ -831,8 +851,8 @@ def _gate_batch(operands, axes, **params):
     value, unavailable = operands
     value_axis, unavailable_axis = axes
     if unavailable_axis is not None:
-        # As the current transport does: the lanes of an inner vmap share one
-        # fact, and the derivative is unavailable if it is in any of them.
+        # The lanes of an inner vmap share one fact, and the derivative is
+        # unavailable if it is in any of them.
         unavailable = jnp.any(unavailable, axis=unavailable_axis)
     return derivative_gate_p.bind(value, unavailable, **params), value_axis
 

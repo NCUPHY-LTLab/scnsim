@@ -12,16 +12,13 @@ them uses one of the forms in this module:
   the enclosing frame. The body's evidence is attached to the packet the body
   returns, and the enclosing checked frame reads it from there.
 
-Today both forms are backed by the transport in ``native_sparse.py``: the
-gate emits exactly the check ``derivative_available`` emits, and the mapped
-body is ``checked_sequential_primal`` with its archive. Rows, facts, their
-labels and order are the same as before the call sites used these forms. The
-last step of Issue 48 gives both forms a body on ``certificate_transport.py``
-(``derivative_gate`` and ``certified_sequential_primal``); their callers stay
-as they are. A source scan keeps the transport's own names out of every other
-module.
+Both are the forms of ``certificate_transport.py``. A source scan keeps the
+transport's own names out of every other module that states a fact or maps a
+body.
 """
 from __future__ import annotations
+
+from . import certificate_transport
 
 
 def derivative_gate(value, available, *, dependency, reason):
@@ -29,13 +26,12 @@ def derivative_gate(value, available, *, dependency, reason):
 
     Call it in a derivative rule, on a value the rule returns or feeds into
     its tangent equation, and use the returned value: the fact is recorded
-    only where the rule ran. ``dependency`` names what the fact is about;
-    ``reason`` says why the derivative is unavailable where ``available`` is
-    false.
+    only where the rule ran. ``available`` is one boolean. ``dependency``
+    names what the fact is about; ``reason`` says why the derivative is
+    unavailable where ``available`` is false.
     """
-    from .native_sparse import derivative_available
-    derivative_available(available, dependency=dependency, reason=reason)
-    return value
+    return certificate_transport.derivative_gate(value, available, dependency=dependency,
+                                                 reason=reason)
 
 
 def sequential_primal(function):
@@ -46,5 +42,4 @@ def sequential_primal(function):
     enclosing checked frame with their lane axis; a caller outside any checked
     frame gets the packet alone.
     """
-    from .native_sparse import checked_sequential_primal
-    return checked_sequential_primal(function)
+    return certificate_transport.certified_sequential_primal(function)

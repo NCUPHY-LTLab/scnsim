@@ -333,8 +333,8 @@ def _raise_native_unexpected(error, *, derivative_frame):
     """Raise a check SCNSim does not own from a frame under host projection."""
     from . import frame_evidence
     frame_evidence.raise_foreign(error, frame=(
-        frame_evidence.FrameKind.DERIVATIVE_PROJECTION if derivative_frame
-        else frame_evidence.FrameKind.PRIMAL_PROJECTION))
+        frame_evidence.FrameKind.DERIVATIVE if derivative_frame
+        else frame_evidence.FrameKind.PRIMAL))
 
 def project_native_outcome(native, result, checked_error, *, _derivative_frame=False, error_frames=()):
     """Detach a SAME-frame native value into the existing typed handoff.
@@ -370,7 +370,7 @@ def project_native_outcome(native, result, checked_error, *, _derivative_frame=F
 
 
 def project_native_derivative_outcome(native, result, checked_error, *, output_covectors,
-                                      _directional_errors=None, _basis_kind=None, _basis_indices=(), error_frames=()):
+                                      error_frames=()):
     """Project one checked transformed frame, retaining actual equation roles.
 
     ``result`` is ``(native_primal_result, derivative)``. Covectors use the
@@ -397,20 +397,6 @@ def project_native_derivative_outcome(native, result, checked_error, *, output_c
     available = list(primal.aux.observable_available)
     reasons = [list(row) for row in primal.aux.observable_reasons]
     directional_frames = ((checked_error, None, ()),)
-    if _directional_errors is not None:
-        basis = tuple(_basis_indices)
-        if _basis_kind not in ('parameter', 'output_row'):
-            raise ValueError('mapped derivative errors require their actual basis kind')
-        # All mapped payloads have the exact same leading direction axis. A
-        # direction Error is data returned by the already checked JAX transform.
-        for shape in frame_evidence.lane_shapes(_directional_errors):
-            if len(shape) == 0 or shape[0] != len(basis):
-                raise ValueError('mapped derivative Error axis disagrees with its ordered basis')
-        _raise_native_unexpected(_directional_errors, derivative_frame=True)
-        directional_frames += ((_directional_errors, _basis_kind, basis),)
-    elif _basis_kind is not None or _basis_indices:
-        raise ValueError('derivative basis metadata requires mapped errors')
-
     for frame in error_frames:
         if frame.basis_kind is not None:
             _raise_native_unexpected(frame.error, derivative_frame=True)
@@ -443,9 +429,6 @@ def project_native_derivative_outcome(native, result, checked_error, *, output_c
             transformed_certificates += _detach_native(frame_evidence.certificates(frame.error,
                 basis_kind=frame.basis_kind, basis_indices=frame.basis_indices,
                 work_index=frame.work_index, frequency_source_index=frame.frequency_source_index))
-    if _directional_errors is not None:
-        transformed_certificates += _detach_native(frame_evidence.certificates(_directional_errors,
-            basis_kind=_basis_kind, basis_indices=tuple(_basis_indices)))
     primal = primal._replace(aux=primal.aux._replace(certificates=tuple(
         certificate for certificate in primal.aux.certificates
         if certificate.role not in ('tangent', 'mixed', 'adjoint'))))
@@ -500,7 +483,7 @@ def project_native_jvp_outcome(native, result, checked_error, *, error_frames=()
 
 
 def project_native_jacobian_outcome(native, result, checked_error, *, output_indices=None,
-                                    derivative_errors=None, basis_kind=None, basis_indices=(), error_frames=()):
+                                    error_frames=()):
     """Return only available authoritative rows, retaining requested row order."""
     from .program_models import DerivativeOutcome, JacobianPayload
     matrix = np.asarray(result[1])
@@ -516,8 +499,7 @@ def project_native_jacobian_outcome(native, result, checked_error, *, output_ind
         weights = np.zeros(expected, dtype=np.bool_)
         weights[np.asarray(selected, dtype=np.intp)] = True
     aggregate = project_native_derivative_outcome(native, result, checked_error,
-                                                 output_covectors=weights, _directional_errors=derivative_errors,
-        _basis_kind=basis_kind, _basis_indices=basis_indices, error_frames=error_frames)
+                                                 output_covectors=weights, error_frames=error_frames)
     intervals = tuple((block['offset'], block['offset'] +
         math.prod(block['shape']) * len(block['components']))
         for block, available in zip(blocks, aggregate.aux.observable_available, strict=True)

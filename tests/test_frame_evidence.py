@@ -7,18 +7,17 @@ These tests cover what they could not reach without the object's private
 state:
 
 - the lanes an ordered chunk skips after a failure are absent;
-- the certificates of a completed root branch belong to the frame that
-  consumes it;
+- the certificates of completed root branches belong to the frame that
+  consumes them, in front of its own;
 - the evidence is an input of a later compiled call, and one lane of it is
   the evidence of that lane computed alone;
 - the frames of one result are appended in call order;
 - the text of a foreign check's message;
-- which reader raises what, where the current transport decides by an
-  accident of JAX's internals;
+- what each reader raises: a foreign check first, never an equation failure;
 - no product module beside the transport and the interface reads the object;
 - the call sites state availability facts and map Newton bodies only through
   the forms of ``certificate_forms.py``, and those forms record what the
-  transport recorded at the call sites before.
+  transport's own forms record.
 
 The fixture system and its functions are those of
 ``test_certificate_transport.py``. The evidence object is opaque here too: it
@@ -44,12 +43,10 @@ from scnsim import (
     CircuitPlan, CircuitRun, ExecutionPolicy, JVP, VJP, OutputCoordinate, ParameterDefinitions,
     ParameterSpec, ResponseElementSpec, SensitivitySpec, components, units as u,
 )
-from scnsim.numerics import certificate_forms, frame_evidence
+from scnsim.numerics import certificate_forms, certificate_transport, frame_evidence
 from scnsim.numerics.frame_evidence import FrameKind
 from scnsim.numerics.native_program import _compile_chunk
-from scnsim.numerics.native_sparse import (
-    archive_completed_primal_errors, checked_native, checked_sequential_primal, derivative_available,
-)
+from scnsim.numerics.native_sparse import checked_native, checked_sequential_primal
 from tests import test_certificate_transport as pinned
 from tests.jax_runtime import initialize_jax_through_scnsim
 
@@ -177,7 +174,7 @@ class OrderedTailTests(pinned.CertificateTestCase):
 
     def test_skipped_lanes_do_not_raise(self):
         evidence = run_chunk(self.SCALES, ordered_tail=True).errors
-        self.assertIsNone(frame_evidence.raise_foreign(evidence, frame=FrameKind.LANES))
+        self.assertIsNone(frame_evidence.raise_foreign(evidence, frame=FrameKind.PRIMAL))
 
 
 class AbsentEvidenceTests(pinned.CertificateTestCase):
@@ -201,8 +198,7 @@ class AbsentEvidenceTests(pinned.CertificateTestCase):
                 self.assert_row_names(call, [direct_row])
                 self.assert_entries(self.row(call, direct_row), entries)
                 self.assertFalse(bool(frame_evidence.any_failed(evidence)))
-                for kind in (FrameKind.LANES, FrameKind.PRIMAL_PROJECTION,
-                             FrameKind.DERIVATIVE_PROJECTION):
+                for kind in FrameKind:
                     self.assertIsNone(frame_evidence.raise_foreign(evidence, frame=kind))
                 self.assertIsNone(frame_evidence.raise_any_failure(evidence))
 
@@ -253,7 +249,7 @@ class AnyFailedTests(unittest.TestCase):
 
 
 # ---------------------------------------------------------------------------
-# A completed root branch and the frame that consumes it.
+# Completed root branches and the frame that consumes them.
 # ---------------------------------------------------------------------------
 ROOT_A, ROOT_B, CONSUMER = ('root a',), ('root b',), ('consumer',)
 ROOT_A_ROW = RowName('primal', 3, 0, ROOT_A)
@@ -274,82 +270,52 @@ def newton_of_root_a(values, rhs, plan, count):
 root_a = checked_sequential_primal(newton_of_root_a)
 
 
-def value_frame_with_two_roots(values, rhs, plan, count):
-    """A value frame with two root occurrences: a Newton body and a single solve."""
-    return (root_a(values, rhs, plan, count),
-            pinned.solve(2 * values, rhs, stage=7, dependency=ROOT_B).value)
+def root_b(values, rhs):
+    return pinned.solve(2 * values, rhs, stage=7, dependency=ROOT_B).value
 
 
-def consuming_frame(values, rhs, branches):
-    """A later frame that takes completed branches as operands and solves its own equation."""
-    # Today's form of handing the evidence of a completed branch to the frame
-    # that consumes it; step 4 of Issue 48 moves the product's call sites.
-    archive_completed_primal_errors(branches)
-    return pinned.solve(values, rhs, stage=9, dependency=CONSUMER).value
+def consuming_frame(values, rhs, packets):
+    """A later frame that continues from the packets of completed branches."""
+    (_, solution_a), solution_b = packets
+    return pinned.solve(values, rhs + solution_a + solution_b, stage=9, dependency=CONSUMER).value
 
 
 class CompletedBranchTests(pinned.CertificateTestCase):
-    def value_frame(self, plan):
-        return frame(value_frame_with_two_roots, VALUES, RHS, pinned.padded(plan),
-                     np.int32(len(plan)))
-
-    def test_one_occurrence_is_cut_out_of_its_value_frame(self):
-        evidence = self.value_frame((RUN, RUN))
-        whole = dict(named_row_bits(evidence))
-        self.assertCountEqual(whole, [ROOT_A_ROW, ROOT_B_ROW])
-        for dependency, name in ((ROOT_A, ROOT_A_ROW), (ROOT_B, ROOT_B_ROW)):
-            with self.subTest(dependency=dependency):
-                branch = frame_evidence.for_dependency(evidence, dependency)
-                # Its own row, with the arrays it has in the value frame.
-                self.assertEqual(named_row_bits(branch), [(name, whole[name])])
-        self.assertEqual(frame_evidence.certificates(
-            frame_evidence.for_dependency(evidence, ('no such occurrence',))), ())
-
-    def test_facts_follow_their_dependency(self):
-        def chart_beside_solve(matrix, vector, direction, values, rhs):
-            return pinned.chart_forward(matrix, vector, direction), pinned.direct(values, rhs)
-        evidence = frame(chart_beside_solve, pinned.CHART_MATRIX, pinned.TIED_LARGEST,
-                         pinned.CHART_DIRECTION, VALUES, RHS)
-        chart = frame_evidence.for_dependency(evidence, pinned.CHART_DEPENDENCY)
-        self.assertEqual(fact_bits(chart), fact_bits(evidence))
-        self.assertEqual(len(frame_evidence.availability(chart)), 1)
-        self.assert_row_names(rows_of(chart), [RowName('tangent', 13, 1, pinned.CHART_DEPENDENCY)])
-        solve = frame_evidence.for_dependency(evidence, ('direct',))
-        self.assertEqual(frame_evidence.availability(solve), ())
-        self.assert_row_names(rows_of(solve), [RowName('primal', 3, 0, ('direct',))])
+    def branches(self, plan):
+        """Each root branch is its own checked call, as in the product."""
+        with jax.enable_x64(True):
+            evidence_a, packet_a = jax.jit(checked_native(root_a))(
+                VALUES, RHS, pinned.padded(plan), np.int32(len(plan)))
+            evidence_b, packet_b = jax.jit(checked_native(root_b))(VALUES, RHS)
+        return (evidence_a, evidence_b), (packet_a, packet_b)
 
     def test_certificates_of_completed_branches_belong_to_the_consuming_frame(self):
         for plan, root_a_entry in (((RUN, RUN), SOLVED), ((RUN, SINGULAR_MATRIX, RUN), failed(3))):
             with self.subTest(plan=plan):
-                value_evidence = self.value_frame(plan)
-                branches = tuple(frame_evidence.for_dependency(value_evidence, dependency)
-                                 for dependency in (ROOT_A, ROOT_B))
-                # The branches are operands of the later compiled call.
-                consumer = frame(consuming_frame, 3 * VALUES, RHS, branches)
+                branches, packets = self.branches(plan)
+                consumer = frame_evidence.after_completed(
+                    frame(consuming_frame, 3 * VALUES, RHS, packets), branches)
                 call = rows_of(consumer)
-                self.assert_row_names(call, [ROOT_A_ROW, ROOT_B_ROW, CONSUMER_ROW])
+                # The branches' rows come first, in branch order, and site counts through.
+                self.assertEqual([(row.site, pinned.name_of(row)) for row in call.certificates],
+                                 [((0,), ROOT_A_ROW), ((1,), ROOT_B_ROW), ((2,), CONSUMER_ROW)])
                 self.assert_entries(self.row(call, ROOT_A_ROW), root_a_entry)
                 self.assert_entries(self.row(call, ROOT_B_ROW), SOLVED)
                 self.assert_entries(self.row(call, CONSUMER_ROW), SOLVED)
-                # The branch rows are the ones the value frame recorded, bit for bit.
-                recorded = dict(named_row_bits(value_evidence))
+                # The branch rows are the ones their calls recorded, bit for bit.
                 consumed = dict(named_row_bits(consumer))
-                for name in (ROOT_A_ROW, ROOT_B_ROW):
-                    self.assertEqual(consumed[name], recorded[name], name)
+                for evidence in branches:
+                    for name, row in named_row_bits(evidence):
+                        self.assertEqual(consumed[name], row, name)
                 # A failed branch equation stays evidence in the consuming frame.
-                self.assertIsNone(frame_evidence.raise_foreign(consumer, frame=FrameKind.SCALAR))
-                self.assertIsNone(
-                    frame_evidence.raise_foreign(consumer, frame=FrameKind.PRIMAL_PROJECTION))
+                for kind in FrameKind:
+                    self.assertIsNone(frame_evidence.raise_foreign(consumer, frame=kind))
 
-    def test_compile_key_text_follows_the_branches_a_frame_consumes(self):
-        evidence = self.value_frame((RUN, RUN))
-        branch_a, branch_b = (frame_evidence.for_dependency(evidence, dependency)
-                              for dependency in (ROOT_A, ROOT_B))
-        both = frame_evidence.structure((branch_a, branch_b))
-        self.assertIsInstance(both, str)
-        self.assertEqual(frame_evidence.structure((branch_a, branch_b)), both)
-        self.assertNotEqual(frame_evidence.structure((branch_a,)), both)
-        self.assertNotEqual(frame_evidence.structure((branch_b, branch_a)), both)
+    def test_a_frame_without_completed_branches_is_its_own_evidence(self):
+        evidence = frame(pinned.direct, VALUES, RHS)
+        joined = frame_evidence.after_completed(evidence, ())
+        self.assertEqual(named_row_bits(joined), named_row_bits(evidence))
+        self.assertEqual([row.site for row in frame_evidence.certificates(joined)], [(0,)])
 
 
 # ---------------------------------------------------------------------------
@@ -367,7 +333,7 @@ class EvidenceAsDataTests(unittest.TestCase):
             with self.subTest(frame=label):
                 with jax.enable_x64(True):
                     returned = jax.jit(lambda operand: operand)(evidence)
-                self.assertEqual(frame_evidence.structure(returned), frame_evidence.structure(evidence))
+                self.assertEqual(jax.tree.structure(returned), jax.tree.structure(evidence))
                 self.assertEqual([bits(leaf) for leaf in jax.tree.leaves(returned)],
                                  [bits(leaf) for leaf in jax.tree.leaves(evidence)])
                 self.assertEqual(named_row_bits(returned), named_row_bits(evidence))
@@ -575,39 +541,41 @@ class ForeignCheckMessageTests(unittest.TestCase):
         evidence = frame(body, VALUES, RHS, pinned.padded((RUN, RUN)), np.int32(2), np.int32(1))
         self.assert_message(evidence, 'trip 1 is beyond the limit 1' + CHECK_FAILED)
 
-    def test_message_of_a_check_in_a_sequentially_mapped_body_lists_every_lane(self):
+    def test_message_of_a_check_in_a_sequentially_mapped_body_reports_a_failing_lane(self):
         # Three lanes of the body inside one frame. The limits let lane 0 pass,
-        # fail lane 1 at trip 1 and lane 2 at trip 0. Today the text holds the
-        # values of all three lanes, the passing one included. Issue 48 sets
-        # the rule that it reports the failing lane's values; its last step
-        # changes this expectation.
+        # fail lane 1 at trip 1 and lane 2 at trip 0. The text holds the values
+        # of one failing lane, not those of every lane (Issue 48); which of the
+        # failing lanes is JAX's choice.
         body = jax.vmap(checked_sequential_primal(newton_with_trip_limit))
         evidence = frame(body, np.stack([VALUES] * 3), np.stack([RHS] * 3),
                          np.stack([pinned.padded((RUN, RUN))] * 3),
                          np.array([2, 2, 2], dtype=np.int32), np.array([5, 1, 0], dtype=np.int32))
-        self.assert_message(evidence, 'trip [1 1 0] is beyond the limit [5 1 0]' + CHECK_FAILED)
+        failing_lanes = {'trip 1 is beyond the limit 1' + CHECK_FAILED,
+                         'trip 0 is beyond the limit 0' + CHECK_FAILED}
+        for kind in FrameKind:
+            with self.subTest(kind=kind.name):
+                with self.assertRaises(checkify.JaxRuntimeError) as raised:
+                    frame_evidence.raise_foreign(evidence, frame=kind)
+                self.assertIn(str(raised.exception), failing_lanes)
+                self.assertEqual(type(raised.exception.__cause__).__name__, 'FailedCheckError')
 
 
 class ReaderRuleTests(unittest.TestCase):
     """What each kind of reader raises when owned and foreign failures meet.
 
-    The current transport keeps both in one object, and JAX's internal order
-    of checks decides between them for the two readers that take a frame
-    straight from its call. Issue 48 sets one rule for every reader in its
-    last step, a foreign check is raised first, and changes this class to it.
+    One rule for every reader (Issue 48): a failed foreign check is raised
+    first, whatever else failed and in whichever lane; an equation failure is
+    never raised. An availability fact that does not hold is read by a
+    derivative frame's projection and raised by a primal frame's reader.
     """
-    EQUATION_TEXT = r'^sparse primal equation status 3 at site \(.*\)$'
     FOREIGN_TEXT = FOREIGN_MESSAGE + CHECK_FAILED
-    PROJECTIONS = (FrameKind.PRIMAL_PROJECTION, FrameKind.DERIVATIVE_PROJECTION)
 
     def raised(self, evidence, kind):
         return message_of(frame_evidence.raise_foreign, evidence, frame=kind)
 
-    def test_equation_failure_before_a_foreign_check_hides_it_from_a_frame_reader(self):
+    def test_foreign_check_after_an_equation_failure_is_raised_by_every_reader(self):
         evidence = frame(solve_then_check, SINGULAR, RHS, np.bool_(False))
-        self.assertIsNone(self.raised(evidence, FrameKind.SCALAR))
-        self.assertIsNone(self.raised(evidence, FrameKind.LANES))
-        for kind in self.PROJECTIONS:
+        for kind in FrameKind:
             self.assertEqual(self.raised(evidence, kind), self.FOREIGN_TEXT)
 
     def test_foreign_check_before_an_equation_failure_is_raised_by_every_reader(self):
@@ -615,27 +583,24 @@ class ReaderRuleTests(unittest.TestCase):
         for kind in FrameKind:
             self.assertEqual(self.raised(evidence, kind), self.FOREIGN_TEXT)
 
-    def test_scalar_reader_refuses_lanes(self):
+    def test_equation_failures_in_lanes_are_raised_by_no_reader(self):
         # Lane 1 of the fixture lanes is singular: an equation failure only.
         evidence = frame(pinned.direct, LANE_VALUES, LANE_RHS, lanes=True)
-        self.assertRegex(self.raised(evidence, FrameKind.SCALAR), self.EQUATION_TEXT)
-        for kind in (FrameKind.LANES, *self.PROJECTIONS):
+        for kind in FrameKind:
             self.assertIsNone(self.raised(evidence, kind))
 
-    def test_lanes_reader_raises_a_mixed_chunk_with_the_text_of_its_first_check(self):
+    def test_mixed_chunk_raises_its_foreign_check(self):
         # An equation failure in lane 0 and a foreign check in lane 1.
         evidence = frame(solve_then_check, np.stack([SINGULAR, VALUES]), np.stack([RHS] * 2),
                          np.array([True, False]), lanes=True)
-        self.assertRegex(self.raised(evidence, FrameKind.LANES), self.EQUATION_TEXT)
-        for kind in self.PROJECTIONS:
+        for kind in FrameKind:
             self.assertEqual(self.raised(evidence, kind), self.FOREIGN_TEXT)
 
-    def test_only_a_derivative_projection_owns_an_availability_fact(self):
+    def test_only_a_derivative_frame_reads_an_availability_fact(self):
         operands = (pinned.CHART_MATRIX, pinned.TIED_LARGEST, pinned.CHART_DIRECTION)
         unavailable = frame(pinned.chart_forward, *operands)
-        self.assertIsNone(self.raised(unavailable, FrameKind.DERIVATIVE_PROJECTION))
-        for kind in (FrameKind.SCALAR, FrameKind.LANES, FrameKind.PRIMAL_PROJECTION):
-            self.assertEqual(self.raised(unavailable, kind), pinned.CHART_REASON)
+        self.assertIsNone(self.raised(unavailable, FrameKind.DERIVATIVE))
+        self.assertEqual(self.raised(unavailable, FrameKind.PRIMAL), pinned.CHART_REASON)
         available = frame(pinned.chart_forward, pinned.CHART_MATRIX, pinned.UNIQUE_LARGEST,
                           pinned.CHART_DIRECTION)
         for kind in FrameKind:
@@ -644,15 +609,34 @@ class ReaderRuleTests(unittest.TestCase):
     def test_kind_of_frame_is_required(self):
         evidence = frame(pinned.direct, VALUES, RHS)
         with self.assertRaises(TypeError):
-            frame_evidence.raise_foreign(evidence, frame='scalar')
+            frame_evidence.raise_foreign(evidence, frame='primal')
+
+    def test_raising_any_failure_raises_the_foreign_check_first_then_the_first_owned_failure(self):
+        self.assertEqual(message_of(frame_evidence.raise_any_failure,
+                                    frame(solve_then_check, SINGULAR, RHS, np.bool_(False))),
+                         self.FOREIGN_TEXT)
+        # Two equations fail; the first in program order is raised.
+        def two_failures(values, rhs):
+            first = pinned.solve(jnp.zeros_like(values), rhs, stage=5, dependency=('first',))
+            second = pinned.solve(jnp.zeros_like(values), rhs, stage=6, dependency=('second',))
+            return first.value, second.value
+        self.assertEqual(message_of(frame_evidence.raise_any_failure,
+                                    frame(two_failures, VALUES, RHS)),
+                         'sparse primal equation status 5 at site (0,)')
+        unavailable = frame(pinned.chart_forward, pinned.CHART_MATRIX, pinned.TIED_LARGEST,
+                            pinned.CHART_DIRECTION)
+        self.assertEqual(message_of(frame_evidence.raise_any_failure, unavailable),
+                         pinned.CHART_REASON)
 
 
 # ---------------------------------------------------------------------------
 # Who reads the evidence object.
 # ---------------------------------------------------------------------------
 PACKAGE = Path(scnsim.__file__).parent
-# The current transport and the interface's implementation on it.
-EVIDENCE_READERS = {'numerics/native_sparse.py', 'numerics/frame_evidence.py'}
+# The transport, the interface, and the equation module that projects rows for
+# the tests of Issue 48 step 1.
+EVIDENCE_READERS = {'numerics/certificate_transport.py', 'numerics/frame_evidence.py',
+                    'numerics/native_sparse.py'}
 # One query of JAX's runtime state, which is not part of the transport (Issue 48).
 RUNTIME_QUERY = 'execution/config.py'
 # The modules that hold or pass on the evidence of a checked frame.
@@ -661,15 +645,14 @@ CONSUMERS = {
     'execution/physical_analysis.py', 'execution/native_ad.py', 'execution/warmup.py',
     'execution/physical_optimization.py', 'compilation/objective_program.py',
 }
-PRIVATE_FIELDS = {'_pred', '_code', '_payload', '_metadata'}
+# The fields of the evidence and of its ledger.
+EVIDENCE_FIELDS = {'ledger', 'foreign'}
+# The private fields of JAX's ``Error``, which held the evidence before Issue 48.
+JAX_ERROR_FIELDS = {'_pred', '_code', '_payload', '_metadata'}
 # How JAX's ``Error`` gives its exception; a consumer that calls them knows the type.
 ERROR_METHODS = {'get_exception', 'throw'}
-# The check and effect classes of the current transport.
-TRANSPORT_CLASSES = {
-    'SparseEquationCheck', 'SparseCertificateEffect', 'DerivativeUnavailableCheck',
-    'DerivativeAvailabilityEffect', 'ArchivedPrimalCheck', 'ArchivedSparseEffect',
-    'ArchivedAvailabilityEffect',
-}
+# The types of the ledger.
+TRANSPORT_CLASSES = {'Evidence', 'Ledger', 'Slot', 'EquationKey', 'AvailabilityKey'}
 
 
 def product_sources() -> dict[str, str]:
@@ -678,7 +661,7 @@ def product_sources() -> dict[str, str]:
 
 
 def own_attribute(node: ast.Attribute) -> bool:
-    """``self._metadata`` and the like: an attribute a class keeps for itself."""
+    """``self.ledger`` and the like: an attribute a class keeps for itself."""
     return isinstance(node.value, ast.Name) and node.value.id == 'self'
 
 
@@ -690,34 +673,26 @@ class EvidenceReaderTests(unittest.TestCase):
         cls.sources = product_sources()
         cls.trees = {name: ast.parse(source) for name, source in cls.sources.items()}
 
+    def fields_read(self, names, modules=None):
+        return [(name, node.lineno, node.attr) for name, tree in self.trees.items()
+                if modules is None or name in modules for node in ast.walk(tree)
+                if isinstance(node, ast.Attribute) and node.attr in names and not own_attribute(node)]
+
     def test_scan_reads_the_consumers_and_the_exempt_modules(self):
         self.assertLessEqual(CONSUMERS | EVIDENCE_READERS | {RUNTIME_QUERY}, set(self.sources))
 
-    def test_private_jax_package_is_named_only_by_the_transport_and_the_interface(self):
+    def test_private_jax_package_is_named_only_by_the_runtime_query(self):
         naming = {name for name, source in self.sources.items() if 'jax._src' in source}
-        self.assertEqual(naming, EVIDENCE_READERS | {RUNTIME_QUERY})
+        self.assertEqual(naming, {RUNTIME_QUERY})
 
-    def test_private_fields_of_the_evidence_are_read_only_there(self):
-        found = []
-        for name, tree in self.trees.items():
-            if name in EVIDENCE_READERS:
-                continue
-            for node in ast.walk(tree):
-                if (isinstance(node, ast.Attribute) and node.attr in PRIVATE_FIELDS
-                        and not own_attribute(node)):
-                    found.append((name, node.lineno, node.attr))
-                # ``error._replace(_pred=...)`` writes a field by keyword.
-                if isinstance(node, ast.keyword) and node.arg in PRIVATE_FIELDS:
-                    found.append((name, node.value.lineno, node.arg))
-        self.assertEqual(found, [])
+    def test_no_module_reads_the_private_fields_of_jax_error(self):
+        self.assertEqual(self.fields_read(JAX_ERROR_FIELDS), [])
 
-    def test_interface_and_transport_do_read_them(self):
+    def test_fields_of_the_evidence_are_read_by_no_consumer(self):
+        self.assertEqual(self.fields_read(EVIDENCE_FIELDS, CONSUMERS), [])
         # The scan would pass on any source if it could not see such a read.
-        for name in EVIDENCE_READERS:
-            reads = {node.attr for node in ast.walk(self.trees[name])
-                     if isinstance(node, ast.Attribute) and node.attr in PRIVATE_FIELDS
-                     and not own_attribute(node)}
-            self.assertLessEqual({'_pred', '_code', '_payload'}, reads, name)
+        readers = {name for name, _, _ in self.fields_read(EVIDENCE_FIELDS, EVIDENCE_READERS)}
+        self.assertEqual(readers, EVIDENCE_READERS)
 
     def test_consumers_use_neither_the_methods_of_jax_error_nor_the_transport_classes(self):
         found = []
@@ -736,32 +711,29 @@ class EvidenceReaderTests(unittest.TestCase):
 # ---------------------------------------------------------------------------
 # The forms through which call sites hand a fact to the checked frame.
 # ---------------------------------------------------------------------------
-# The module that implements the forms, and the transport behind it today.
+# The module that implements the forms, and the transport behind it.
 FORMS = 'numerics/certificate_forms.py'
-TRANSPORT = 'numerics/native_sparse.py'
-# The transport's own ways to state a fact and to map a body; Issue 48 replaces them.
-TRANSPORT_FORMS = {'derivative_available', 'checked_sequential_primal'}
+TRANSPORT = 'numerics/certificate_transport.py'
+# The transport's own ways to state a fact and to map a body.
+TRANSPORT_FORMS = {'derivative_gate', 'certified_sequential_primal'}
+# The module that keeps the mapped body under its step 1 name.
+EQUATIONS = 'numerics/native_sparse.py'
 GATE_DEPENDENCY = ('gate',)
 GATE_REASON = 'the derivative at a non-positive scale is unavailable'
 
 
 def transport_names(tree) -> set[str]:
-    """The names a module imports, calls, or reads from the transport module.
-
-    A local variable or a packet field of the same name is not a call: an
-    attribute counts only on a name bound to the transport module.
-    """
-    modules = {alias.asname or alias.name for node in ast.walk(tree)
+    """The names a module imports from, or reads on, the transport module."""
+    modules = {alias.asname or alias.name.rpartition('.')[2] for node in ast.walk(tree)
                if isinstance(node, (ast.Import, ast.ImportFrom)) for alias in node.names
-               if alias.name.rpartition('.')[2] == 'native_sparse'}
+               if alias.name.rpartition('.')[2] == 'certificate_transport'}
     used = set()
     for node in ast.walk(tree):
-        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
-            used.add(node.func.id)
-        elif (isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name)
-              and node.value.id in modules):
+        if (isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name)
+                and node.value.id in modules):
             used.add(node.attr)
-        elif isinstance(node, ast.ImportFrom):
+        elif (isinstance(node, ast.ImportFrom) and node.module
+              and node.module.rpartition('.')[2] == 'certificate_transport'):
             used.update(alias.name for alias in node.names)
     return used
 
@@ -795,15 +767,14 @@ def scaled_solve(state_availability):
     return scaled
 
 
-def with_gate(scale, available):
+def with_form(scale, available):
     return certificate_forms.derivative_gate(scale, available, dependency=GATE_DEPENDENCY,
                                              reason=GATE_REASON)
 
 
 def with_transport(scale, available):
-    """How the call sites stated the fact before they used the gate."""
-    derivative_available(available, dependency=GATE_DEPENDENCY, reason=GATE_REASON)
-    return scale
+    return certificate_transport.derivative_gate(scale, available, dependency=GATE_DEPENDENCY,
+                                                 reason=GATE_REASON)
 
 
 def recorded(evidence, values) -> tuple:
@@ -816,7 +787,7 @@ def recorded(evidence, values) -> tuple:
 
 
 class CallSiteFormTests(unittest.TestCase):
-    """Call sites use the forms; the forms record what the transport recorded at those sites."""
+    """Call sites use the forms; the forms record what the transport's own forms record."""
 
     @classmethod
     def setUpClass(cls):
@@ -825,9 +796,15 @@ class CallSiteFormTests(unittest.TestCase):
     def test_only_the_forms_call_the_transport_for_facts_and_mapped_bodies(self):
         naming = {name for name, tree in self.trees.items()
                   if name != TRANSPORT and transport_names(tree) & TRANSPORT_FORMS}
-        self.assertEqual(naming, {FORMS})
+        self.assertEqual(naming, {FORMS, EQUATIONS})
         # The scan would pass on any source if it could not see such a call.
         self.assertLessEqual(TRANSPORT_FORMS, transport_names(self.trees[FORMS]))
+        # The equation module keeps the mapped body only, under its step 1 name.
+        self.assertEqual(transport_names(self.trees[EQUATIONS]) & TRANSPORT_FORMS,
+                         {'certified_sequential_primal'})
+        uses = {name for name, tree in self.trees.items()
+                if name != EQUATIONS and calls_of(tree, 'checked_sequential_primal')}
+        self.assertEqual(uses, set())
 
     def test_every_gate_returns_the_value_its_rule_goes_on_with(self):
         sites = {}
@@ -847,12 +824,11 @@ class CallSiteFormTests(unittest.TestCase):
                  if name != FORMS and calls_of(tree, 'sequential_primal')}
         self.assertEqual(sites, {'numerics/native_root.py': 1, 'numerics/native_transfer.py': 1})
 
-    def test_gate_records_the_fact_and_rows_the_transport_recorded(self):
-        # ``site`` is compared too: the gate moves no equation of the frame.
+    def test_gate_records_the_fact_and_rows_the_transport_records(self):
         for scale, available in ((2.0, True), (-2.0, False)):
             with self.subTest(available=available):
                 results = []
-                for state in (with_gate, with_transport):
+                for state in (with_form, with_transport):
                     def forward(variable, state=state):
                         return jax.jvp(scaled_solve(state), (variable,), (1.0,))
                     with jax.enable_x64(True):
@@ -860,18 +836,19 @@ class CallSiteFormTests(unittest.TestCase):
                     results.append(recorded(evidence, values))
                 self.assertEqual(results[0], results[1])
                 facts, rows, _ = results[0]
-                self.assertEqual([fact[1:3] for fact in facts], [(GATE_DEPENDENCY, GATE_REASON)])
+                self.assertEqual([fact[:3] for fact in facts], [((0,), GATE_DEPENDENCY, GATE_REASON)])
                 self.assertEqual(np.asarray(frame_evidence.availability(evidence)[0].available)
                                  .tolist(), available)
                 self.assertEqual([row[1].role for row in rows], ['primal', 'tangent'])
 
-    def test_mapped_body_records_the_rows_the_transport_recorded_with_their_lane_axis(self):
+    def test_mapped_body_records_the_rows_the_transport_records_with_their_lane_axis(self):
         plans = ((RUN, RUN), (), (RUN, SINGULAR_MATRIX, RUN))
         operands = (np.stack([VALUES] * len(plans)), np.stack([RHS] * len(plans)),
                     np.stack([pinned.padded(plan) for plan in plans]),
                     np.array([len(plan) for plan in plans], dtype=np.int32))
         results = []
-        for mapped in (certificate_forms.sequential_primal, checked_sequential_primal):
+        for mapped in (certificate_forms.sequential_primal,
+                       certificate_transport.certified_sequential_primal):
             with jax.enable_x64(True):
                 evidence, values = jax.jit(checked_native(jax.vmap(mapped(pinned.while_trips))))(
                     *operands)

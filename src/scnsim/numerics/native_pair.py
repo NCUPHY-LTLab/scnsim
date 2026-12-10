@@ -5,7 +5,7 @@ first tangent; separate retained-solution equations own local factors. Each
 equation uses the existing single fixed correction. Tangents consume the actual primal solution;
 no cross-callback factor, bit-operation AD, Run, or Workspace is retained. EFT
 parts are representation channels, not independently observable model inputs.
-The existing native_sparse bridge owns all equation certificate collection.
+The certificate pass of certificate_transport.py collects every equation certificate.
 """
 from __future__ import annotations
 
@@ -61,7 +61,7 @@ _batch_residual_pair_p.multiple_results = True
 
 
 def _callback(ah, al, bh, bl, prior, *products, equation, stage, mode, role,
-              derivative_order=0, certificate_site=(), dependency=(), parameter_ad_depth=0, frequency_jet=False):
+              derivative_order=0, recorded=False, dependency=(), parameter_ad_depth=0, frequency_jet=False):
     shape = PairSolveOutcome(
         (jax.ShapeDtypeStruct(bh.shape, bh.dtype), jax.ShapeDtypeStruct(bl.shape, bl.dtype)),
         SolveAux(jax.ShapeDtypeStruct((), jnp.int32),
@@ -71,7 +71,7 @@ def _callback(ah, al, bh, bl, prior, *products, equation, stage, mode, role,
     return (*result.value, *result.aux, prior == 0)
 
 
-_static = ('equation', 'stage', 'mode', 'role', 'derivative_order', 'certificate_site', 'dependency', 'parameter_ad_depth', 'frequency_jet')
+_static = ('equation', 'stage', 'mode', 'role', 'derivative_order', 'recorded', 'dependency', 'parameter_ad_depth', 'frequency_jet')
 _pair_p.def_impl(partial(jax.jit, static_argnames=_static)(_callback))
 mlir.register_lowering(_pair_p, equation_lowering(_callback))
 
@@ -169,7 +169,7 @@ def _next(params):
 
 
 def _first_callback(ah, al, bh, bl, prior, a1h, a1l, b1h, b1l, *, equation,
-                    stage, mode, role, derivative_order=0, certificate_site=(), dependency=(), parameter_ad_depth=0, frequency_jet=False):
+                    stage, mode, role, derivative_order=0, recorded=False, dependency=(), parameter_ad_depth=0, frequency_jet=False):
     # The existing host authority keeps ONE high factor through primal and
     # first tangent, then releases it before callback return. No JAX function
     # or opaque factor handle crosses that boundary.
