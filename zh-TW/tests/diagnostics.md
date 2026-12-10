@@ -57,7 +57,7 @@ SCNSim 以自己的證書帳本（ledger）回傳這些證書：它是已編譯�
 | 帳本作為資料 | 帳本經過後續的已編譯呼叫後內容不變；取出單一通道的切片，等於單獨計算該通道所得的帳本。 |
 | 已完成的程式 | 程式從先前已執行完畢的程式接續計算時，那些程式的列與紀錄逐位元排在最前面，`site` 則接續編號。 |
 | 不屬於 SCNSim 的檢查 | 這類檢查帶著原本的訊息回傳。方程式失敗絕不會被當成這類檢查回傳。已認證程式若位於另一個已認證程式之內，它的方程式兩邊都會記錄。 |
-| 隨數值傳遞的紀錄 | 把紀錄附在數值上的兩個運算，在已認證的程式之外原樣回傳該數值；它們的導數規則原樣回傳切線（tangent）與餘切向量（cotangent）。 |
+| 隨數值傳遞的紀錄 | 把紀錄附在數值上的兩個運算，在已認證的程式之外原樣回傳該數值；它們的導數規則原樣回傳切線（tangent）與餘切向量（cotangent）。在循序映射主體內記錄的導數可用性紀錄，會帶著通道軸傳到外層程式。 |
 
 來源：[test_certificate_ledger.py](https://github.com/NCUPHY-LTLab/scnsim/blob/develop/tests/test_certificate_ledger.py)；導數規則見 [test_differentiation_rules.py](https://github.com/NCUPHY-LTLab/scnsim/blob/develop/tests/test_differentiation_rules.py)。
 

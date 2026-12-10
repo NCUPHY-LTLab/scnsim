@@ -57,7 +57,7 @@ SCNSim returns these certificates in a ledger of its own: an ordinary output of 
 | The ledger as data | A ledger passes through a later compiled call unchanged, and the slice of one lane equals the ledger of that lane computed alone. |
 | Completed programs | When a program continues from programs that already ran, their rows and facts come first, bit for bit, and `site` counts through all of them. |
 | Checks SCNSim does not own | Such a check returns with its own message. An equation failure is never returned as one. A certified program inside another has its equations recorded in both. |
-| Facts that travel with a value | The two operations that attach a fact to a value return the value unchanged outside a certified program, and their derivative rules return the tangent and the cotangent unchanged. |
+| Facts that travel with a value | The two operations that attach a fact to a value return the value unchanged outside a certified program, and their derivative rules return the tangent and the cotangent unchanged. A fact stated inside a sequentially mapped body reaches the enclosing program with its lane axis. |
 
 Source: [`test_certificate_ledger.py`](test_certificate_ledger.py); the derivative rules are in [`test_differentiation_rules.py`](test_differentiation_rules.py).
 

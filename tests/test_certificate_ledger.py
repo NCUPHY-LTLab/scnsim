@@ -597,6 +597,22 @@ class IdentityPrimitiveTests(unittest.TestCase):
                 self.assertEqual((row.site, row.dependency, np.asarray(row.status).tolist()),
                                  ((0,), ('loop',), 3))
 
+    def test_fact_of_a_sequentially_mapped_body_reaches_the_frame_with_its_lanes(self):
+        # No product path states a fact inside a mapped body today; the
+        # transport carries one as it carries the body's rows.
+        body = certified_sequential_primal(solve_with_fact)
+        evidence, _ = run(certified(jax.vmap(body)), np.stack([VALUES] * 3), np.stack([RHS] * 3),
+                          np.array([True, False, True]))
+        fact, = ledger_availability(evidence.ledger)
+        self.assertEqual((fact.site, fact.dependency, fact.reason),
+                         ((0,), FACT_DEPENDENCY, FACT_REASON))
+        self.assertEqual(np.asarray(fact.present).tolist(), [True] * 3)
+        self.assertEqual(np.asarray(fact.available).tolist(), [True, False, True])
+        row, = ledger_certificates(evidence.ledger)
+        self.assertEqual((row.site, row.dependency, np.asarray(row.present).tolist()),
+                         ((0,), ('direct',), [True] * 3))
+        self.assertTrue(bool(evidence.ledger.any_failed()))
+
 
 class RegistrationTests(unittest.TestCase):
     def test_certificate_group_needs_role_stage_and_derivative_order(self):
