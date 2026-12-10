@@ -70,4 +70,4 @@ This page records the declared API; it does not construct this class or execute 
 - `docs/guides/sensitivity.qmd` — SHA-256 `9c9d67e460fa6a75ce7f2d6b6efbe22dc3a0ffb5f787d0fbe4920386a45fdecd`
 - `scripts/generate_agent_catalogue.py` — SHA-256 `efa13ef32ced0e59aa986df08af076d810f6244ae4e8e0f26be1c800a18021b0`
 - `src/scnsim/__init__.py` — SHA-256 `a104c20953147f1fae156bebbd6a8ddf00424099db83765846a4d9a569bc6698`
-- `src/scnsim/specs.py` — SHA-256 `40d462bc7a3072f307fad57f0e62a0f7731260bdfdc064332232874acd5f640e`
+- `src/scnsim/specs.py` — SHA-256 `af9b9bfabba1339962c78af588759a3a37e9c3aacbd48e365cb48b641a666704`

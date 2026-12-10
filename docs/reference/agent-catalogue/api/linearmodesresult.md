@@ -130,7 +130,7 @@ This page records the declared API; it does not construct this class or execute 
 ## Source provenance
 
 - `docs/agent-catalogue-cases.json` — SHA-256 `c146a25660e891e4dfa68c1a9cb5433980f8c3e5090bb25c73cfe1bcb503bb8c`
-- `docs/contracts/linear-modes.qmd` — SHA-256 `4f65e784675533ceed470f7dfa86a99d8c47dd781e7e94038b574a241515fbae`
+- `docs/contracts/linear-modes.qmd` — SHA-256 `85095560fda4f761f1f5a6fb8f4c20e079aa4b881ff69bb67a9f316f6fa66847`
 - `scripts/generate_agent_catalogue.py` — SHA-256 `efa13ef32ced0e59aa986df08af076d810f6244ae4e8e0f26be1c800a18021b0`
 - `src/scnsim/__init__.py` — SHA-256 `a104c20953147f1fae156bebbd6a8ddf00424099db83765846a4d9a569bc6698`
 - `src/scnsim/results/matrix.py` — SHA-256 `a606fcbc7ac19636e5fff714162f5787441e4ab8670054947129a70e0030d290`
