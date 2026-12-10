@@ -150,7 +150,7 @@ class ObjectiveProgram:
             return function
 
     def value(self, inputs, sparse_runner=None, *, prepared=None, native_executor,
-              program_owner=None, device, compact_evidence=False, completed=None, affine_evidence=None):
+              program_owner=None, device, completed=None, affine_evidence=None):
         import jax
         with jax.enable_x64(True):
             from ..numerics.evidence import project_native_outcome
@@ -158,13 +158,13 @@ class ObjectiveProgram:
             error, (_, (result, payload)) = self._invoke(native, arguments, derivative=False,
                 native_executor=native_executor, program_owner=program_owner, device=device,
                 completed=completed)
-            primal = project_native_outcome(native, result, error, compact_evidence=compact_evidence)
+            primal = project_native_outcome(native, result, error)
             require_primal(primal)
             return ObjectiveOutcome(primal, payload.values, payload.normalized_residuals,
                                     payload.contributions, payload.total_cost, None, primal.aux)
 
     def value_and_gradient(self, inputs, *, active_keys, sparse_runner=None,
-                           native_executor, program_owner=None, device, native_ad_runner=None, compact_evidence=False, completed=None, affine_evidence=None):
+                           native_executor, program_owner=None, device, native_ad_runner=None, completed=None, affine_evidence=None):
         """Project one certified complete-cost derivative from the shared loss.
 
         Response work requires native_ad_runner(native, arguments, loss,
@@ -189,8 +189,7 @@ class ObjectiveProgram:
                     "completed_branches": completed[0], "completed_branch_errors": completed[1],
                 }
                 derivative, payload = native_ad_runner(
-                    native, arguments, self.loss, active_keys=active_keys,
-                    compact_evidence=compact_evidence, **completed_options)
+                    native, arguments, self.loss, active_keys=active_keys, **completed_options)
             else:
                 error, ((_, (result, payload, covectors)), full_gradient) = self._invoke(native, arguments, derivative=True,
                     native_executor=native_executor, program_owner=program_owner, device=device,
@@ -198,7 +197,7 @@ class ObjectiveProgram:
                 # B owns precise declared derivative demand and transformed equation
                 # certificates. Loss-covector zero is not a fabricated derivative.
                 derivative = project_native_derivative_outcome(native, (result, full_gradient), error,
-                    output_covectors=native.output_covector_rows(covectors), compact_evidence=compact_evidence)
+                    output_covectors=native.output_covector_rows(covectors))
             require_primal(derivative.primal)
             indices = self.program.model_program.fields.layout.input_indices(active_keys)
             gradient = (derivative.derivative[jnp.asarray(indices, dtype=jnp.int32)]

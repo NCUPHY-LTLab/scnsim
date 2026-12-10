@@ -430,10 +430,11 @@ evaluation at the continued candidate supplies the returned root, slope, and
 null vector together. The public frequency, linewidth, and root evidence use
 that returned root; no second certificate evaluation supplies another field.
 
-The hybridized-pole Result retains the actual dtype-preserved dimensionless
-null-vector Quantity and exact ordered coordinate bindings in its readonly
-evidence. Workspace serializes those actual values through the v4 storage codec;
-Memory retains their immutable backing. The canonical phase remains the one
+The hybridized-pole Result exposes the actual dtype-preserved dimensionless
+null-vector Quantity as `evidence["null_vector"]`, beside the pole's root
+record, in Memory and in a Workspace alike and with the same bits; the
+evidence holds no separate coordinate-binding entry. A Workspace stores the
+vector through the v4 storage codec; Memory keeps its immutable backing. The canonical phase remains the one
 specified above.
 
 This is machine-resolution and local-simple-pole evidence. It is not a

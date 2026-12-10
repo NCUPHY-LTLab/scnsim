@@ -232,7 +232,7 @@ def _sensitivity_blocks(quantity_program, prepared_analysis, request, derivative
 
 def _native_sensitivity_transform(quantity_program, inputs, prepared_analysis, *,
                                   derivative_kind, backend, program_owner,
-                                  execution_policy, frame_owner, compact_evidence=False):
+                                  execution_policy, frame_owner):
     """Run one bounded native derivative on the actual prepared point."""
     import jax.numpy as jnp
     from .native_ad import sensitivity_derivative
@@ -252,7 +252,7 @@ def _native_sensitivity_transform(quantity_program, inputs, prepared_analysis, *
         quantity_program=quantity_program, inputs=inputs,
         prepared_analysis=prepared_analysis, backend=backend,
         program_owner=program_owner, execution_policy=execution_policy,
-        frame_owner=frame_owner, compact_evidence=compact_evidence,
+        frame_owner=frame_owner,
     )
 
 

@@ -366,7 +366,7 @@ def execute_memory_sensitivity(*, plan_document, prepared_analysis, trace,
             with trace.span('sensitivity_evaluation',details={'derivative':derivative_kind}):
                 outcome = _native_sensitivity_transform(program,inputs,prepared_analysis,
                     derivative_kind=derivative_kind,backend=backend,program_owner=program_owner,
-                    execution_policy=execution_policy,frame_owner=frame_owner,compact_evidence=True)
+                    execution_policy=execution_policy,frame_owner=frame_owner)
             projected = project_sensitivity_host_blocks(program,prepared_analysis,request,outcome)
             primal_blocks = {row['quantity_id']:row for row in projected['blocks'] if row['kind']=='primal'}
             derivatives = {row['quantity_id']:row for row in projected['blocks'] if row['kind']=='derivative'}

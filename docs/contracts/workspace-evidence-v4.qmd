@@ -110,8 +110,10 @@ Reading a point expands the runs into the per-row records again, in work
 order, with every dtype, shape and bit unchanged. `workspace/sweep_evidence.py`
 defines both directions: `stored_sweep_evidence` gathers the rows and
 `read_sweep_evidence` returns them. A root sweep solves no frequency row; its
-points keep their root packet with one array per field, as a single-point root
-call does. The evidence of a residue-normalised coupling point names its two
+points keep their root record with one array per field, as a single-point root
+call does. The record holds the root's closure and certificate facts; the
+solver's working state at the root (`selected_state`) belongs to the solving
+frame and is not stored. The evidence of a residue-normalised coupling point names its two
 branch roots in `branches`: each entry holds the branch's `role`, its `binding`
 and the `body_id` of its root body, which is one of the point's
 `dependency_refs`. A single-point coupling names its branches the same way.

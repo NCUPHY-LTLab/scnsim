@@ -33,6 +33,18 @@ same-call evidence in Memory, Workspace and resolve. Conditional affine evidence
 is absent when unused; when used it records the actual candidate, affected edges
 and authorization source. Evidence does not rerun numerical work.
 
+A root-type Result (diagonal root, operator-element root, hybridized pole,
+transfer zero or residue-normalised coupling), at a single point or a Sweep
+point, exposes the same evidence in Memory, Workspace and resolve, bit for bit:
+the root's certificate record (Newton, closure and certificate facts), the
+request's bindings (`row` and `column` of an operator-element root; `family`,
+`input` and `output` of a transfer zero), the pole's `null_vector`, and the
+coupling's `branches`, each with its branch root record. A failed root carries
+the same record as its failure evidence. The solver's working state at the root
+(`selected_state`) belongs to the solving frame; no Result exposes it and no
+Workspace stores it. A single-point call whose requested point fails raises
+its typed error in either storage; only a Sweep keeps a failed point as data.
+
 [Workspace evidence v4](contracts/workspace-evidence-v4.qmd) defines exact
 binary fields and version domains. Plan/Request/ParameterSet canonical document
 versions remain unchanged. Old evidence is rejected read-only before directory,

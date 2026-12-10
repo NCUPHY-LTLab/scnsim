@@ -37,10 +37,20 @@ Direct 結果把 S、Y、Z 陣列存在資料分塊（chunk），並把同一次
 1. 把帶有負零、NaN 有效位元內容、無限大與向量值欄位的工作列彙整成連續段，儲存後再讀回各列。視圖（view）、需求（demand）或證書一旦改變，就開始新的一段。每個位元與列序都必須原樣回來；工作列與連續段混用，或連續段受損時，必須遭拒。
 2. 分別以 3 個與 17 個頻率執行 Direct 掃描與運算子掃描。每個點的證據物件在兩種頻率數下必須儲存相同的欄：每個工作計數一欄，每個證書欄位一欄。分塊只能保存指向該物件的定位參照，不得保存證據本身。
 3. 對 Direct、運算子、響應元素、根（root）、混成極點（hybridized pole）、傳輸零點（transfer zero）與留數正規化耦合（residue-normalised coupling）各掃描三個點；第二個點是計畫基準值，第三個點重複第一個點。另一個 Direct 掃描的長度落在宣告的支援範圍（support）之外，因此其中兩個點帶有公開的仿射證據（affine evidence）；另一個根掃描多了第四個點，其根求解失敗。每個公開值在 Memory 與 Workspace、關閉後、重新開啟後，以及在不得建立數值後端（backend）的新程序中，都必須逐位元相同。Workspace 讀取器回傳的工作列，必須等於求解器在同一次呼叫產生的列。
-   有兩種證據只在各次 Workspace 讀取之間比較，不與 Memory 比較：極點、零點與耦合的公開證據（Memory 不公開這些證據），以及失敗根的證據中的 `selected_state` 陣列（只有 Workspace 保留）。單點呼叫也有相同的差異；兩種儲存方式應公開哪一種形式，尚待 [Issue 58](https://github.com/NCUPHY-LTLab/scnsim/issues/58#issuecomment-6825469879) 決定。
+   根類點的公開證據與失敗點的證據也一併比較：兩者都含根的紀錄，且都不含求解器在根處的工作狀態（`selected_state`）。
 4. 分別執行完成的掃描（Direct 掃描，以及根、含失敗點的根、混成極點、傳輸零點與耦合的掃描）、含有失敗點的掃描、根錨點（root anchor）失敗的掃描、在求解第二個點途中被中斷的掃描，以及在寫入分塊途中被中斷的掃描。之後操作資料庫不得留有暫存物件；每個點的內容只存一次，並由定位參照指向；未完成的掃描不得留下任何結果物件。每個耦合點的證據都指名它的兩個分支根，而這兩者恰好就是該點的依賴內容。唯一沒有任何參照的物件，是操作列與嘗試（attempt）的較早狀態。
 
 來源：[test_evidence_v4.py](../test_evidence_v4.py)。
+
+## Memory 與 Workspace 給出相同的結果
+
+1. 在 Memory 與 Workspace 中，各於單一點計算對角根（diagonal root）、運算子元素根（operator-element root）、混成極點、傳輸零點與留數正規化耦合。每個 Result 的證據在兩種儲存方式中、關閉後、重新開啟後與新程序中，型別與位元都必須相同；證據含根的證書、極點的零空間向量（null vector）、耦合的分支與方程式證書，且不含 `selected_state`。
+2. 以明確的有限種子搜尋計算根：Workspace 能儲存它，並回傳與 Memory 相同的根與證據。
+3. 在同一個 Workspace 儲存根、極點、耦合與一個失敗的極點：沒有任何儲存物件含 `selected_state`。
+4. 在會失敗的點請求運算子、響應元素、靜態電容矩陣與元素，以及每一種根；再請求計畫基準值會失敗的對角根與傳輸零點。Memory 丟出的錯誤與 Workspace 相同：型別、kind、stage、訊息與證據。
+5. 最後一個頻率失敗的 Direct 求解，在兩種儲存方式中帶有相同的證書：該頻率的每個證書各一筆。失敗的最佳化試驗在兩種儲存方式中都把證據命名為 `evidence`。
+
+來源：[test_storage_consistency.py](../test_storage_consistency.py)。
 
 ## 部分掃描（partial sweep）保留順序與失敗
 

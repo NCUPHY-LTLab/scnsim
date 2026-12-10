@@ -36,10 +36,20 @@ A sweep keeps each point's own arrays in a sweep chunk and the point's evidence 
 1. Gather work rows that carry negative zero, a NaN payload, infinity and a vector-valued field into runs, store them and read the rows back. A change of view, demand or certificates starts a new run. Every bit and the row order must return; rows mixed with runs and damaged runs are refused.
 2. Run a Direct sweep and an operator sweep at 3 and at 17 frequencies. The evidence object of every point must store the same columns at both counts: one per work counter and one per certificate field. The chunk must hold a locator to that object and never the evidence itself.
 3. Sweep Direct, the operator, a response element, a root, a hybridized pole, a transfer zero and a residue-normalised coupling over three points; the second is the plan baseline and the third repeats the first. One more Direct sweep takes a length outside its declared support, so two of its points carry public affine evidence, and one more root sweep has a fourth point whose root fails. Every public value must be bit-identical in Memory and Workspace, after close, after reopening and in a fresh process that may not construct a numerical backend. The work rows that the Workspace reader returns must equal the rows the solver produced in the same call.
-   Two kinds of evidence are compared between Workspace readings only, not with Memory: the public evidence of a pole, a zero and a coupling, which Memory does not expose, and the `selected_state` arrays in the evidence of a failed root, which only a Workspace keeps. Single points differ in the same way; which form both storages should expose is open on [Issue 58](https://github.com/NCUPHY-LTLab/scnsim/issues/58#issuecomment-6825469879).
+   The public evidence of a root point and the evidence of a failed point are compared too: each holds the root record and neither holds the solver's working state at the root (`selected_state`).
 4. Run sweeps that complete (a Direct sweep, and sweeps of a root, of a root with a failing point, of a hybridized pole, of a transfer zero and of a coupling), a sweep with a failing point, a sweep whose root anchor fails, a sweep interrupted while solving its second point and a sweep interrupted while its chunks are written. The operation database must then hold no staging object, each point body once behind its locator, and no result object of an unfinished sweep. The evidence of each coupling point names its two branch roots, and those are exactly the point's dependency bodies. The only objects that nothing refers to are earlier states of the operation row and of the attempt.
 
 Source: [`test_evidence_v4.py`](test_evidence_v4.py).
+
+## Memory and Workspace say the same thing
+
+1. Evaluate a diagonal root, an operator-element root, a hybridized pole, a transfer zero and a residue-normalised coupling at one point in Memory and in a Workspace. Each Result's evidence must be identical in type and bits in both storages, after close, after reopening and in a fresh process; it holds the root's certificates, the pole's null vector and the coupling's branches and equation certificates, and no `selected_state`.
+2. Evaluate a root with an explicit finite-seed search: a Workspace stores it and returns the same root and evidence as Memory.
+3. Store roots, poles and couplings, and a failed pole, in one Workspace: no stored object holds `selected_state`.
+4. Request an operator, a response element, a static capacitance matrix and element, and each root family at a point where they fail, and a diagonal root and a transfer zero whose Plan baseline fails. Memory raises the same error as a Workspace: type, kind, stage, message and evidence.
+5. A Direct solve whose last frequency fails raises the same certificates in both storages, one record per certificate of that frequency. A failed optimization trial names its evidence `evidence` in both storages.
+
+Source: [`test_storage_consistency.py`](test_storage_consistency.py).
 
 ## Partial sweeps keep order and failure
 
