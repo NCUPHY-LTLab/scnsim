@@ -451,8 +451,8 @@ def compile_native_transfer(declaration, frequency_program, *, precision, view_i
     # scan-of-scalar-while, while a batched while predicate is unsupported.
     # The outer implicit custom JVP remains the derivative authority; no AD
     # transformation differentiates this primal iteration implementation.
-    from .native_sparse import checked_sequential_primal
-    primal = checked_sequential_primal(primal)
+    from .certificate_forms import sequential_primal
+    primal = sequential_primal(primal)
 
     @jax.custom_jvp
     def root(candidate, seed):
@@ -462,11 +462,11 @@ def compile_native_transfer(declaration, frequency_program, *, precision, view_i
         _, rhs = jax.jvp(lambda value: physical_equation(value, packet.omega), (candidate,), (candidate_dot,))
         _, denominator = jax.jvp(lambda omega: physical_equation(candidate, omega),
                                  (packet.omega,), (jnp.ones_like(packet.omega),))
-        from .native_sparse import derivative_available
+        from .certificate_forms import derivative_gate
         dependency = availability_dependency
-        derivative_available(packet.status == 0, dependency=dependency,
+        denominator = derivative_gate(denominator, packet.status == 0, dependency=dependency,
             reason='root implicit derivative requires original closed root')
-        derivative_available(denominator != 0, dependency=dependency,
+        denominator = derivative_gate(denominator, denominator != 0, dependency=dependency,
             reason='implicit transfer denominator is unresolved')
         solved = checked_dense_solve(implicit, denominator.reshape((1, 1)), (-rhs).reshape((1,)), stage=13,
             role='tangent', derivative_order=1, dependency=availability_dependency)

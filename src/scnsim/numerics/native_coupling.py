@@ -111,12 +111,12 @@ def compile_native_coupling(frequency_program, state_function, branch_declaratio
 
     @branch_sqrt.defjvp
     def branch_sqrt_direction(primals, tangents):
-        from .native_sparse import derivative_available
+        from .certificate_forms import derivative_gate
         value, = primals
         direction, = tangents
         result = branch_sqrt(value)
         available = ~((value.imag == 0) & (value.real < 0))
-        derivative_available(available, dependency=dependency,
+        result = derivative_gate(result, available, dependency=dependency,
             reason='residue coupling principal-square-root branch derivative unavailable')
         return result, direction / (jnp.asarray(2, dtype=cd) * result)
 
