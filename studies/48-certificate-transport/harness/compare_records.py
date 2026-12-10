@@ -55,6 +55,13 @@ def classify(base, head):
                          'base facts': facts[0][:4], 'head facts': facts[1][:4]}
 
 
+def unsited_key(record) -> str:
+    """A key of a frame execution or projection that ignores site and the order of entries."""
+    return json.dumps([record.get('kind'), record.get('locators'), record.get('values'),
+                       sorted(item[1:] for item in entries(record, 'rows')),
+                       sorted(item[1:] for item in entries(record, 'facts'))])
+
+
 def site_changes(base, head, kind):
     """(base site, head site) for entries matched by labels and digest in order."""
     pending = collections.defaultdict(collections.deque)
@@ -92,7 +99,9 @@ def main():
             classes['frames: execution count differs'] += 1
             examples['frames: execution count differs'].append((frame, len(old), len(new)))
             continue
-        for a, b in zip(sorted(old, key=json.dumps), sorted(new, key=json.dumps)) if len(old) > 1 \
+        # The executions of one frame (lanes of a mapped call report one by
+        # one) arrive in any order: pair them by what does not depend on site.
+        for a, b in zip(sorted(old, key=unsited_key), sorted(new, key=unsited_key)) if len(old) > 1 \
                 else zip(old, new):
             kind, detail = classify(a, b)
             classes['frames: ' + kind] += 1
@@ -116,6 +125,20 @@ def main():
             examples['projections: ' + kind].append((index, detail))
         for key in sites:
             sites[key].update(site_changes(a, b, key))
+    # Projections made by concurrent candidates (an optimization's threads)
+    # are recorded in the order they finish. As a multiset, ignoring the order
+    # of calls, of rows and site, they must still agree.
+    unmatched = (collections.Counter(map(unsited_key, projections[0]))
+                 - collections.Counter(map(unsited_key, projections[1])))
+    print('projections as a multiset (call order, row order and site ignored):',
+          'equal' if not unmatched and len(projections[0]) == len(projections[1])
+          else f'{sum(unmatched.values())} base projections without a head match')
+    if (not unmatched and len(projections[0]) == len(projections[1])
+            and classes['projections: different']):
+        examples.pop('projections: different', None)
+        classes = collections.Counter({name: count for name, count in classes.items()
+                                       if not name.startswith('projections: ')})
+        classes['projections: equal as a multiset'] = len(projections[0])
     print()
     for name, count in sorted(classes.items()):
         print(f'{count:7d}  {name}')

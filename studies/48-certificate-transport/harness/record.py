@@ -18,7 +18,10 @@ Two views are recorded, in the order they happen:
   store and show: the locators they passed, and the same labels and digests.
 
 ``site`` is kept apart from the other labels so that a comparison can tell a
-changed label from a changed row. The script needs only names that exist on
+changed label from a changed row. Only the calls the consumers make are
+recorded: a frame that the transport builds inside another (the body of a
+sequential map) and a projection that ``frame_evidence`` makes for itself (a
+reader reading facts) are not, so that both sides record the same calls. The script needs only names that exist on
 both sides of Issue 48 step 5 (``checked_native``, ``sparse_certificates``,
 ``derivative_availability`` and the two projections of ``frame_evidence``).
 """
@@ -33,6 +36,8 @@ import unittest
 sys.path.insert(0, os.getcwd())
 
 import jax
+from jax import lax
+import jax.numpy as jnp
 import numpy as np
 
 from scnsim.numerics import frame_evidence as fe
@@ -57,6 +62,31 @@ def digest(arrays):
     return h.hexdigest()[:24]
 
 
+def _debug_callback_keeping_64_bits():
+    """Run ``jax.debug.callback`` with x64 on, so that 64-bit operands reach it unnarrowed.
+
+    JAX hands the operands to ``device_put`` under the x64 setting of the thread
+    that runs the callback, which narrows a 64-bit array where that setting is
+    off. This study tool reaches JAX's internal module for it; SCNSim does not.
+    """
+    from jax._src import debugging
+    impl = debugging.debug_callback_impl
+
+    def impl_in_x64(*args, **params):
+        with jax.enable_x64(True):
+            return impl(*args, **params)
+
+    debugging.debug_callback_p.def_impl(impl_in_x64)
+
+
+_debug_callback_keeping_64_bits()
+
+
+def is_evidence(value):
+    """The evidence of a nested frame inside a frame's values; it is recorded as its own frame."""
+    return type(value).__name__ in {'Error', 'Evidence'}
+
+
 def row_label(row):
     return [repr(row.role), row.stage, row.derivative_order, repr(row.dependency)]
 
@@ -73,20 +103,32 @@ def described(rows, facts, row_arrays, fact_arrays):
 
 
 _original_checked_native = ns.checked_native
+# Modules whose own calls are not the consumers' calls.
+INTERNAL = {'scnsim.numerics.native_sparse', 'scnsim.numerics.certificate_transport',
+            'scnsim.numerics.frame_evidence'}
+
+
+def internal_caller() -> bool:
+    """Whether the function that called the wrapper's caller is one of ``INTERNAL``."""
+    return sys._getframe(2).f_globals.get('__name__') in INTERNAL
 
 
 def checked_native(function):
+    if internal_caller():
+        return _original_checked_native(function)
     checked_function = _original_checked_native(function)
 
     def checked(*operands):
         evidence, values = checked_function(*operands)
         frame = next(_frames)
         STATS['frames_traced'] += 1
-        rows, facts = ns.sparse_certificates(evidence), ns.derivative_availability(evidence)
-        leaves = [leaf for leaf in jax.tree.leaves(values)
-                  if hasattr(leaf, 'dtype') and leaf.dtype != jax.dtypes.float0]
-        payload = ([[getattr(row, name) for name in ROW_FIELDS] for row in rows],
-                   [[getattr(fact, name) for name in FACT_FIELDS] for fact in facts], leaves)
+        with jax.enable_x64(True):
+            rows, facts = ns.sparse_certificates(evidence), ns.derivative_availability(evidence)
+            leaves = [leaf for leaf in jax.tree.leaves(values, is_leaf=is_evidence)
+                      if not is_evidence(leaf) and hasattr(leaf, 'dtype')
+                      and leaf.dtype != jax.dtypes.float0]
+            payload = ([[getattr(row, name) for name in ROW_FIELDS] for row in rows],
+                       [[getattr(fact, name) for name in FACT_FIELDS] for fact in facts], leaves)
 
         def callback(payload):
             row_arrays, fact_arrays, value_arrays = payload
@@ -109,6 +151,8 @@ _original_certificates, _original_availability = fe.certificates, fe.availabilit
 
 def certificates(evidence, **locators):
     rows = _original_certificates(evidence, **locators)
+    if internal_caller():
+        return rows
     with _lock:
         STATS['projections'] += 1
         STATS['projected_rows'] += len(rows)
@@ -120,6 +164,8 @@ def certificates(evidence, **locators):
 
 def availability(evidence):
     facts = _original_availability(evidence)
+    if internal_caller():
+        return facts
     with _lock:
         STATS['projections'] += 1
         STATS['projected_facts'] += len(facts)
