@@ -24,19 +24,22 @@ The increment has two parts.
   returns every nonzero mode of `K v = ω² C v`, with frequencies in hertz and
   node-voltage shapes on the original nodes, named by their Plan buses.
 
-Both storage modes are supported and expose the same values bit for bit.
-Sweeps, Sensitivity, optimization, reduced Views, resistors, transmission
-lines, parameterized matrices and quantum zero-point normalization are outside
-this increment and are refused, as listed under [Failures](#failures).
+Both storage modes are supported and expose the same values bit for bit. A
+`ParameterSpace` sweeps the modes point by point, as described under
+[Sweeps](#sweeps). Sensitivity, optimization, reduced Views, resistors,
+transmission lines, parameterized matrices and quantum zero-point normalization
+are outside this increment and are refused, as listed under
+[Failures](#failures).
 
 ## Public declarations
 
 ```text
 components.capacitance_network(*, id, terminals, matrix, reference="ground")
 LinearModesSpec()
-CircuitRun.evaluate(run.original, LinearModesSpec(), *, parameters=None)
-CircuitRun.resolve(run.original, LinearModesSpec(), *, parameters=None)
+CircuitRun.evaluate(run.original, LinearModesSpec(), *, parameters=None)  # ParameterSet or ParameterSpace
+CircuitRun.resolve(run.original, LinearModesSpec(), *, parameters=None)   # ParameterSet or ParameterSpace
 LinearModesResult / InMemoryLinearModesResult
+ParameterSweepResult / InMemoryParameterSweepResult
 UnsupportedSingularCapacitanceForLinearModes
 ```
 
@@ -157,6 +160,59 @@ $$
 The eigensolve is not a certified solve: no threshold is applied to $\eta_k$
 and no result is rejected because of it.
 
+## Sweeps
+
+`parameters` accepts a `ParameterSpace` as well as a `ParameterSet`. A sweep
+returns the existing `ParameterSweepResult` (`InMemoryParameterSweepResult` in
+memory). Its `points` follow the order of the space; each point carries its
+complete `ParameterSet`, `succeeded`, and either `result`, a `LinearModesResult`
+(`InMemoryLinearModesResult` in memory), or `failure`. `select(parameters=...)`
+finds points as for any sweep. `collect()` accepts scalar `QuantitySelector`s
+only and `LinearModesSpec` has none, so modes are read point by point.
+
+**Each point is a single call.** Point `i` is computed by the same whole-point
+calculation as `run.evaluate(run.original, LinearModesSpec(), parameters=p_i)`,
+with `p_i` the point's `ParameterSet`, and its values and evidence equal that
+call's bit for bit. The compiled program is reused across points; only the
+parameter values change. Any value that a single call accepts as a parameter
+can vary, such as an `inductor`'s `inductance`, a `josephson_junction`'s
+`josephson_inductance` and `junction_capacitance`, or a `capacitor`'s
+`capacitance`. A `capacitance_network` matrix stays constant.
+
+**A failed point is data.** A point whose calculation fails keeps
+`succeeded` False and its typed error in `failure`, with the kind, stage and
+evidence the single call at that point raises; the other points are computed as
+usual. This is the rule of every other sweep.
+
+**Order and shapes across points.** SCNSim computes each point on its own and
+does not relate modes across points:
+
+- Each point lists its modes in ascending frequency, so mode `k` is the `k`-th
+  lowest nonzero frequency at that point. While two modes are separated by a
+  gap (an avoided crossing), the `k`-th lowest frequency is continuous in the
+  parameter, so mode `k` follows the adiabatic branch: its frequency is
+  continuous and its shape changes character smoothly through the crossing. At
+  a true crossing, where the gap is zero (for example when a symmetry removes
+  the coupling), ascending order changes branch at the crossing. Sampled points
+  alone cannot distinguish a very narrow avoided crossing from a true one.
+- The sign rule (largest-magnitude component positive) can flip a whole column
+  between neighbouring points when the largest component moves to another node.
+  Compare shapes across points through the absolute value of an overlap, or
+  align their signs first. Quantities built from squared amplitudes are
+  unaffected.
+- Near a degeneracy, the error of an individual shape is about
+  $\eta_k \, \omega_{\max}^2 / \lvert \omega_k^2 - \omega_j^2 \rvert$
+  (Davis–Kahan), with $\eta_k$ from `residuals` and the frequencies of the same
+  point. When the gap approaches that size the individual shapes are not
+  reliable, but the subspace the two modes span is. No threshold is applied.
+- SCNSim provides no tool that matches modes across points. Pairing modes by
+  the C-weighted overlap $V(p)^{\mathsf T} C \, V(p+1)$ depends on the sampling
+  density: dense sampling follows the adiabatic branch, while a step that skips
+  a crossing follows the physical character. That choice is an interpretation
+  of the study, not a property of the result. The
+  [linear modes guide](../guides/linear-modes.qmd#follow-a-mode-from-point-to-point)
+  shows the overlap pairing and its caveats.
+
 ## Storage
 
 The result is computed once by the shared JAX physical program and follows the
@@ -169,6 +225,9 @@ for new results:
   with `run.resolve(run.original, LinearModesSpec())`.
 - A failing call raises its typed error in both storage modes, with the same
   kind, stage and evidence.
+- A sweep is stored by a Workspace and read back with
+  `run.resolve(run.original, LinearModesSpec(), parameters=space)`. Each point,
+  success or failure, is the same in both storage modes, bit for bit.
 
 ## Failures
 
@@ -176,10 +235,12 @@ for new results:
 | --- | --- |
 | A View with `ptc()`, `transform_pair()` or `retain()` | `SCNSimValidationError`, stage `preflight` |
 | A Plan with a resistor or a transmission line | `SCNSimValidationError`, stage `preflight`, evidence `models` |
-| A `ParameterSpace` | `RuntimePreparationError`, stage `preflight` |
 | `C` not positive definite (for example a node with no capacitance) | `UnsupportedSingularCapacitanceForLinearModes`, stage `linear_modes_capacitance_factor` |
 | A nonzero mode whose computed eigenvalue is not positive | `NumericalResolutionUnresolved`, stage `linear_modes_spectrum` |
 
+The first two rows are refused before any calculation, also for a
+`ParameterSpace`. The last two are failures of one point: a single call raises
+them, and a sweep keeps them at that point as described under [Sweeps](#sweeps).
 `LinearModesSpec` has no selector, so it cannot be a Sensitivity quantity or an
 optimization objective. A singular `C` is never regularized; supply the
 missing capacitance, or remove the node, instead.

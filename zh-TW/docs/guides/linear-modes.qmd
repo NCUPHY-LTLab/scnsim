@@ -6,7 +6,7 @@ toc-depth: 2
 sidebar: guides
 ---
 
-[電容網路與線性模態契約（英文）](/en/docs/contracts/linear-modes.html)規定 API、支援的電路與失敗行為。本指南建一個小電路：一份來自靜電求解器的三端 Maxwell 矩陣、各端一個接面電感，以及另外宣告的一顆電容；接著核對組裝後的電容，再讀取模態。
+[電容網路與線性模態契約（英文）](/en/docs/contracts/linear-modes.html)規定 API、支援的電路與失敗行為。本指南建一個小電路：一份來自靜電求解器的三端 Maxwell 矩陣、各端一個接面，以及另外宣告的一顆電容；接著核對組裝後的電容、讀取模態，最後在矩陣固定的情況下掃描 coupler 的接面電感。
 
 ## 把 Maxwell 矩陣接到 Plan 的 bus
 
@@ -18,7 +18,7 @@ sidebar: guides
 
 ## 加入電感支路與其他電容
 
-電感、接面與其他電容都是一般元件。萃取結果沒有包含的電容，在網路旁另外宣告一次即可。
+電感、接面與其他電容都是一般元件。萃取結果沒有包含的電容，在網路旁另外宣告一次即可。coupler 的接面電感宣告為參數 `l_c`，以便之後掃描；不帶參數的呼叫使用它的基準值 4 nH。
 
 {{< include ../../_generated/canonical-code/docs/guides/linear-modes.qmd/block-002.qmd >}}
 
@@ -40,6 +40,40 @@ sidebar: guides
 
 {{< include ../../_generated/canonical-code/docs/guides/linear-modes.qmd/block-005.qmd >}}
 
+## 掃描 coupler 的電感
+
+`ParameterSpace` 可以在一次呼叫中，求出多個參數值下的模態。這裡讓 coupler 的接面電感從 4 nH 變到 20 nH；每一點的 Maxwell 矩陣都相同。
+
+{{< include ../../_generated/canonical-code/docs/guides/linear-modes.qmd/block-006.qmd >}}
+
+每一點的計算與用該點 `ParameterSet` 單獨呼叫相同，數值與 evidence 逐位元相同。`select()` 可依參數值找出某一點：
+
+{{< include ../../_generated/canonical-code/docs/guides/linear-modes.qmd/block-007.qmd >}}
+
+單點呼叫接受為參數的值都可以掃描，例如電感的 `inductance`、接面的 `josephson_inductance` 或 `junction_capacitance`，以及電容的 `capacitance`；網路矩陣本身維持常數。掃描的每一點都重用同一個編譯好的程式。
+
+某一點計算失敗時（例如某個非零模態算出的 ω² 不是正值），該點的 `succeeded` 為 False，`failure` 是型別化的錯誤；其他點照常計算。在同一個 `ParameterSet` 單獨呼叫，會丟出相同的錯誤。`collect()` 只收集純量 selector，而模態結果沒有 selector，所以請如上逐點讀取。
+
+使用 Workspace 時，掃描結果會被儲存，之後的 Run 可用 `run.resolve(run.original, LinearModesSpec(), parameters=space)` 讀回。
+
+## 跨點追蹤模態
+
+每一點的模態都依頻率遞增排列：模態 `k` 是該點第 `k` 低的非零頻率。跨點比較模態時，請記得以下四點。
+
+**遞增排序沿著絕熱分支。** 兩個模態之間仍有間隙時（avoided crossing），第 `k` 低的頻率隨參數連續變化。因此模態 `k` 的頻率連續，它的形狀在交叉附近平順地換成另一種物理性格。真正的交叉（間隙為零，例如對稱性使耦合消失）時，遞增排序會在交叉點換到另一個分支。只看取樣點，無法分辨間隙非常小的 avoided crossing 與真正的交叉。
+
+**正負號可能在點與點之間翻轉。** 每一行形狀都以絕對值最大的分量為正。相鄰兩點的最大分量若換到另一個節點，整行會翻號。比較形狀時請用 overlap 的絕對值，或先自行對齊正負號。由振幅平方構成的量不受正負號影響。
+
+**頻率接近時，個別形狀不確定。** 兩個模態 `k` 與 `j` 的頻率接近時，每個形狀的誤差約為 `residuals[k] × ω_max² / |ω_k² − ω_j²|`（Davis–Kahan 界），其中 `ω_max` 是該點最高的模態頻率；把 `ω` 換成 `f`，比值不變。間隙接近這個量級時，兩個形狀個別都不可靠，但它們張成的平面仍然可靠。SCNSim 在這裡不設門檻；多小的間隙算太小，由你的研究決定。
+
+**跨點配對模態是一種判讀。** SCNSim 不提供跨點配對模態的工具，因為配對結果取決於參數的取樣密度。常見的做法是把每個模態配給前一點中 C 加權 overlap `|V(p)ᵀ C V(p+1)|` 最大的模態：
+
+{{< include ../../_generated/canonical-code/docs/guides/linear-modes.qmd/block-008.qmd >}}
+
+`static.row_coordinates` 與 `node_ids` 的順序相同，所以 `c` 與形狀的列一一對應。若掃描的參數會改變電容，請改用每一點的 `ParameterSet` 求 `StaticCapacitanceSpec()`。
+
+取樣夠密時，這種配對與遞增排序一樣沿著絕熱分支。某一步跳過間隙很小的 avoided crossing 時，配對改為跟著物理性格。在這個掃描中，從 14 nH 到 15 nH 這一步跳過了下降中的 coupler 模態與 pad_a 模態的交叉：`match` 為 `[1 0 2]`，也就是 overlap 把 15 nH 的最低模態配給 14 nH 的第二個模態，而遞增排序讓索引 0 留在最低的分支上。`argmax` 也可能讓兩個模態配到前一點的同一個模態；需要一對一配對的研究，必須自行處理這種情況。
+
 ## 會被拒絕的情況
 
-`LinearModesSpec` 只接受 `run.original` 與單一參數點。以 `ptc()`、`transform_pair()` 或 `retain()` 縮減的 View、`ParameterSpace`、含電阻或傳輸線的 Plan，以及帶參數的網路矩陣，都會在計算前被拒絕。節點電容不是正定時（例如只由電感相連的節點），會丟出 `UnsupportedSingularCapacitanceForLinearModes`；不做任何正則化。
+`LinearModesSpec` 只接受 `run.original`。以 `ptc()`、`transform_pair()` 或 `retain()` 縮減的 View、含電阻或傳輸線的 Plan，以及帶參數的網路矩陣，都會在計算前被拒絕。節點電容不是正定時（例如只由電感相連的節點），會丟出 `UnsupportedSingularCapacitanceForLinearModes`；不做任何正則化。

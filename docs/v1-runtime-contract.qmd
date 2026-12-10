@@ -1585,7 +1585,8 @@ and [guide](guides/static-capacitance.qmd).
 `LinearModesSpec()` is a CONVERGING extension evaluated on `run.original` only.
 It solves $K v = \omega^2 C v$ on the full compiled node basis of a lossless
 lumped Plan and refuses `ptc()`, `transform_pair()` and `retain()` Views,
-sweeps, resistors and transmission lines. See the
+resistors and transmission lines. A `ParameterSpace` returns an ordinary sweep
+whose points each equal the single call at their `ParameterSet`. See the
 [capacitance network and linear modes contract](contracts/linear-modes.qmd)
 and [guide](guides/linear-modes.qmd).
 
