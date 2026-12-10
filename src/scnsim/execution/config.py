@@ -44,10 +44,25 @@ _owns_pjrt_nproc = False
 
 
 def _backends_initialized() -> bool:
-    # Pinned JAX 0.11.2 provides this non-initializing query. Looking only at an
-    # already imported module preserves lazy base/readonly operations.
+    """Whether JAX has initialized its backends, asked without initializing them.
+
+    JAX has no public query that leaves its backends alone, so this is the one
+    place SCNSim reads a private JAX name (Issue 48): ``backends_are_initialized``
+    of JAX's internal ``xla_bridge`` module. Only an already imported module is consulted,
+    which keeps lazy read-only operations from importing JAX; JAX that is not
+    imported has initialized nothing. A JAX release without the query falls
+    back to SCNSim's own record of the initialization it observed
+    (``mark_jax_initialized``). Initialization by other code is then not seen,
+    and a ``cpu_threads`` request made after it is accepted without taking
+    effect.
+    """
     bridge = sys.modules.get("jax._src.xla_bridge")
-    return bridge is not None and bridge.backends_are_initialized()
+    if bridge is None:
+        return False
+    query = getattr(bridge, "backends_are_initialized", None)
+    if query is None:
+        return _initialized_configuration is not None
+    return query()
 
 
 def _restart_error() -> RuntimePreparationError:
