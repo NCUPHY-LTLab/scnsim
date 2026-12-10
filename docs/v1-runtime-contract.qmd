@@ -369,17 +369,46 @@ missing full Jacobian. Sparse, dense and paired equation primitives carry actual
 primal/tangent/mixed/adjoint role, derivative order, occurrence dependency and
 performed certificate facts. A successful primal certificate does not certify
 an unavailable or failed derivative equation.
-Mapped roots execute scalar primal control sequentially under the pinned JAX
-checkify boundary, preserving Newton early exit, status and iteration policy.
-The scalar checked Error and packet cross that mapping together; owned checks
-are reintroduced outside its opaque call rather than replaced by status alone.
-The finite archive bridge retains owned equation site/role/order/dependency and
-mapped-lane presence/code payloads while exposing scalar first-failure control.
-Raw callers do not acquire high-level certification from that debug bridge.
+
+A checked frame is a complete transformed function, an executed reverse
+pullback included, compiled together with SCNSim's certificate pass. The pass
+uses public JAX interfaces only. It records the certificate of every equation
+of the frame, successful ones included, and every derivative-availability
+fact, and returns them as ordinary outputs beside the frame's values. Control
+flow that holds an equation keeps one entry per equation site: its first
+failure, otherwise its latest execution. An equation site that did not run
+stays in the frame as absent; absent, skipped and executed equations remain
+distinct. An equation the pass cannot reach stops the trace with a typed
+error, and a program that holds an equation the pass did not record is refused
+when it is compiled. Checks that SCNSim does not own stay with JAX's public
+`checkify`; a failed one is raised on the host before anything else, in a
+frame with lanes with the values of one failing lane.
+
+Each certificate row is labelled with its role, stage, derivative order,
+dependency and `site`. `site` is `(n,)`, where `n` is the position of the
+equation among SCNSim's equations of its frame, counted from 0 in program
+order: depth first through the traced program, an equation in a branch, loop
+body or nested call counting once at its place, both branches of a `cond`
+counting in branch order, and each equation of a primitive that solves several
+counting on its own. The rows a sequentially mapped body hands over count at
+the place of the mapped call. A frame that continues from completed root
+branches owns their rows; they come first, branch by branch, and `n` counts
+through them. JAX's own equations do not count, so `site` does not move with
+the equations a JAX version adds to a traced program. Rows are stored in that
+order. A derivative-availability fact
+is numbered the same way among the frame's facts. Two rows can share every
+label but `site`, as the two first-order tangent rows of a second forward
+derivative do; `site` separates them.
+
+Mapped roots execute scalar primal control sequentially, preserving Newton
+early exit, status and iteration policy. The body is certified before the
+mapping hides it, and its rows and facts travel with the packet it returns to
+the enclosing checked frame, with their lane axis. Raw callers outside a
+checked frame receive the packet alone and acquire no certification.
 Their implicit derivative remains the closed local equation; this mapping is
 not a promise of parallel root searches or reverse AD through Newton history.
-Blocked directions carry ordered check payloads associated with their actual
-basis column or output row; the outer primal check remains separate. Successful
+Blocked directions carry ordered certificate rows associated with their actual
+basis column or output row; the outer primal frame remains separate. Successful
 Sensitivity publication seals one shared equation-evidence body in the same
 completion transaction. Quantities reference that body rather than duplicating
 its certificates. Unavailable reasons are compact descriptors, not retained
@@ -2112,11 +2141,12 @@ Discovery runs only at the initial requested point or optimizer original-point
 anchor. Later points track the selected branch without rediscovery or
 completion-order anchor updates. Implicit AD is local to the selected root,
 not the discrete candidate sort. A same-point Objective may consume the actual completed root
-packets together with their original selected checked Error archive. Its native
+packets; the certificates their branch calls returned join the Objective's
+frame on the host, in front of its own. Its native
 callable still rebuilds candidate(theta) and uses the local implicit rule, so
-View/material coefficient derivatives are not frozen. Packets and Errors remain
+View/material coefficient derivatives are not frozen. Packets remain
 runtime operands, never static cached values. The distinct completed Objective
-variant key binds shape/dtype and the owned Error PyTree metadata, excluding
+variant key binds their shape/dtype, excluding
 physical point and loss coefficient values. Compile-only warmup lists this
 consumer as lazy until the actual producer tree is known; it does not solve a
 root or claim that a normal raw variant warmed the completed consumer.

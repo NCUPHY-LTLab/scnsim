@@ -24,8 +24,8 @@ checks and fixed capability-partition status. Completed branch packets retain
 the actual selected state for same-frame consumers; neither packet is a saved
 Result, factor, pullback tape or Run-cache entry. Operation ownership ends after
 synchronized consumption, while detached caller-held functions remain valid.
-Checked scalar-root mapping uses one finite owned archive bridge for lane
-certificate payloads; the compiler output expression maps local leaf ordinals
+Checked scalar-root mapping hands its lane certificate rows to the enclosing
+checked frame with the packet; the compiler output expression maps local leaf ordinals
 to the same shared physical-frame observables for primal and derivative use.
 
 ## Organize Python by responsibility
