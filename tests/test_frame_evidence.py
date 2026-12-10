@@ -8,7 +8,8 @@ state:
 
 - the lanes an ordered chunk skips after a failure are absent;
 - the certificates of completed root branches belong to the frame that
-  consumes them, in front of its own;
+  consumes them, in front of its own, in each product path that continues
+  from one;
 - the evidence is an input of a later compiled call, and one lane of it is
   the evidence of that lane computed alone;
 - the frames of one result are appended in call order;
@@ -31,6 +32,7 @@ import ast
 from pathlib import Path
 from typing import Any, NamedTuple
 import unittest
+from unittest import mock
 
 import jax
 import jax.numpy as jnp
@@ -488,6 +490,91 @@ class FrameOrderTests(unittest.TestCase):
             *((FrameLocator(index, index, 'functional', (0,)), [RESPONSE_ADJOINT])
               for index in (0, 1, 2)),
         ])
+
+
+# ---------------------------------------------------------------------------
+# The product's consumers of completed root branches.
+# ---------------------------------------------------------------------------
+# The real join, kept before a test wraps the interface's name.
+JOIN = frame_evidence.after_completed
+
+
+class CompletedBranchConsumerTests(unittest.TestCase):
+    """Each product path that continues from a completed root branch joins its rows.
+
+    A transmission zero of an intrinsic View, found by the polynomial search:
+    the search reads the frame of its coefficients with ``raise_any_failure``.
+    A sensitivity and an optimization of the zero continue from the branch the
+    search completed (the completed branch linearization of ``native_ad`` and
+    the completed Objective), and their frames take the branch's rows in front
+    of their own. The fixture is the coupled pair of
+    ``test_differentiation_rules.py``.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        from scnsim import ReductionPipeline, RootSearchSpec, TransferZeroSpec
+        from tests.test_differentiation_rules import _coupled_pair_plan
+        plan, cls.coupling, nodes = _coupled_pair_plan(2e-15, 500e-9)
+        cls.run_ = CircuitRun(plan=plan, storage="memory", precision="float64")
+        cls.view = cls.run_.original.reduce(ReductionPipeline().retain(nodes[0].node, nodes[1].node))
+        cls.spec = TransferZeroSpec(
+            anchor=5.0 * u.GHz, family="Z", input_coordinate=nodes[0].node,
+            output_coordinate=nodes[1].node, search=RootSearchSpec(
+                method="polynomial_transfer_zero", hint_frequency_factor=10, tie="unavailable"))
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.run_.close()
+
+    def spy(self, name):
+        return mock.patch.object(frame_evidence, name, wraps=getattr(frame_evidence, name))
+
+    def assert_branch_rows_lead(self, joins):
+        """Each join took one completed branch, whose rows lead the joined frame bit for bit."""
+        self.assertGreater(joins.call_count, 0)
+        for call in joins.call_args_list:
+            consumer, completed = call.args
+            branch, = completed
+            joined = frame_evidence.certificates(JOIN(consumer, completed))
+            own = (*frame_evidence.certificates(branch), *frame_evidence.certificates(consumer))
+            self.assertEqual([row.site for row in joined], [(n,) for n in range(len(own))])
+            self.assertEqual([(pinned.name_of(row), row_bits(row)) for row in joined],
+                             [(pinned.name_of(row), row_bits(row)) for row in own])
+            branch_rows = frame_evidence.certificates(branch)
+            self.assertTrue(branch_rows)
+            self.assertTrue(all(row.dependency[0] == 'root_occurrence' for row in branch_rows))
+
+    def test_polynomial_search_reads_its_coefficient_frame(self):
+        with self.spy('raise_any_failure') as reads:
+            zero = self.run_.evaluate(self.view, self.spec)
+        self.assertTrue(np.isfinite(zero.frequency.to(u.Hz).magnitude))
+        self.assertGreater(reads.call_count, 0)
+        for call in reads.call_args_list:
+            # A frame without lanes, in which nothing failed.
+            self.assertEqual(set(frame_evidence.lane_shapes(call.args[0])) - {()}, set())
+            self.assertTrue(all(np.all(np.asarray(row.status) == 0)
+                                for row in frame_evidence.certificates(call.args[0])))
+
+    def test_sensitivity_continues_from_the_completed_branch(self):
+        with self.spy('after_completed') as joins:
+            result = self.run_.sensitivity(SensitivitySpec(
+                quantities={'zero': self.spec.frequency.on(self.view)}, wrt=(self.coupling,),
+                derivative=JVP(direction={self.coupling: 1e-16 * u.F})))
+        self.assertEqual(result.status, 'complete')
+        self.assert_branch_rows_lead(joins)
+
+    def test_optimization_continues_from_the_completed_branch(self):
+        from scnsim import CostObjective, LBFGSBSpec, OptimizationSpec, OptimizationVariable
+        with self.spy('after_completed') as joins:
+            self.run_.optimize(OptimizationSpec(
+                objectives=(CostObjective(id='zero', quantity=self.spec.frequency.on(self.view),
+                                          target=5.1 * u.GHz, weight=1.0 * u.dimensionless),),
+                variables=(OptimizationVariable(parameter=self.coupling,
+                                                bounds=(1e-15 * u.F, 4e-15 * u.F)),),
+                optimizer=LBFGSBSpec(max_evaluations=4, max_iterations=2, ftol=1e-12, gtol=1e-9,
+                                     max_line_search=5, commit_every_iterations=1)))
+        self.assert_branch_rows_lead(joins)
 
 
 # ---------------------------------------------------------------------------

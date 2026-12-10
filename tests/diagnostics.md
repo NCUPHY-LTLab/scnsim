@@ -71,6 +71,7 @@ The analyses do not look inside the evidence a compiled program returns. They us
 | A frame that did not run | Its evidence is built from shapes alone: every row and every derivative-availability fact is absent, nothing has failed and nothing is raised. |
 | A failure seen inside a program | A failed equation in any lane counts, and so does an equation skipped after an earlier failure. |
 | Completed roots | When a later frame continues from completed roots, each solved by its own call, the rows of those roots, successful or failed, appear in its evidence bit for bit in front of its own, and `site` counts through all of them. |
+| Product paths that continue from a completed root | A transmission zero found by the polynomial search reads the frame of its coefficients for failures. A sensitivity and an optimization of that zero continue from the branch the search completed, and their frames take its rows in front of their own, bit for bit. |
 | Evidence as data | Evidence passes through a later compiled program unchanged. One lane of batched evidence equals the evidence of that lane computed alone, also with two lane axes. |
 | Order of frames | A sensitivity over three frequencies in chunks of two lists the rows of its frames in the order they ran: first the frames without a derivative direction, then those of the direction, each in work order. |
 | Message of a foreign check | The raised text is the text of the check with the values it was given. A check inside a sequentially mapped body with several lanes gives the values of one failing lane. |
