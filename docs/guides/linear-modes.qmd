@@ -6,9 +6,10 @@ toc-depth: 2
 
 The [Capacitance Network and Linear Modes Contract](../contracts/linear-modes.qmd)
 defines the API, its supported circuits and its failures. This guide builds one
-small circuit: a three-terminal Maxwell matrix from an electrostatic solver, two
-junction inductances, and one extra capacitor declared separately. It then
-checks the assembled capacitance and reads the modes.
+small circuit: a three-terminal Maxwell matrix from an electrostatic solver, a
+junction on each terminal, and one extra capacitor declared separately. It then
+checks the assembled capacitance, reads the modes, and sweeps the coupler's
+junction inductance while the matrix stays fixed.
 
 ## Bind the Maxwell matrix to Plan buses
 
@@ -44,12 +45,18 @@ symmetric matrix, symmetrize it explicitly before passing it, for example
 
 Inductors, junctions and further capacitors are ordinary components. A
 capacitor that the extraction did not include is declared once, beside the
-network.
+network. The coupler's junction inductance is a parameter, `l_c`, so that it can
+be swept later; a call without parameters uses its 4 nH baseline.
 
 ```python
-for name, inductance in (("pad_a", 12.0), ("pad_b", 11.0), ("coupler", 4.0)):
+from scnsim import ParameterDefinitions, ParameterSpec
+
+definitions = ParameterDefinitions(id="coupler_inputs")
+l_c = definitions.parameter(id="l_c", baseline=4.0 * u.nH, spec=ParameterSpec(unit=u.nH))
+
+for name, inductance in (("pad_a", 12.0 * u.nH), ("pad_b", 11.0 * u.nH), ("coupler", l_c)):
     junction = plan.add(components.josephson_junction(
-        id="jj_" + name, josephson_inductance=inductance * u.nH,
+        id="jj_" + name, josephson_inductance=inductance,
     ))
     plan.branch(id="jj_" + name + "_branch", at=buses[name], elements=(junction,), end=plan.ground)
 extra = plan.add(components.capacitor(id="bond_pad", capacitance=5.0 * u.fF))
@@ -111,11 +118,119 @@ run.close()
 assert again.frequencies.magnitude.tobytes() == modes.frequencies.magnitude.tobytes()
 ```
 
+## Sweep the coupler inductance
+
+A `ParameterSpace` evaluates the modes at many parameter values in one call.
+Here the coupler's junction inductance runs from 4 nH to 20 nH; the Maxwell
+matrix is the same at every point.
+
+```python
+from scnsim import ParameterSet, ParameterSpace
+
+space = ParameterSpace.grid(axes={l_c: np.linspace(4.0, 20.0, 17) * u.nH})
+
+run = CircuitRun(plan=plan, storage="memory")
+sweep = run.evaluate(run.original, LinearModesSpec(), parameters=space)
+for point in sweep.points:
+    value = point.parameters.values[l_c].to("nH").magnitude
+    if point.succeeded:
+        print(f"{value:.1f} nH", point.result.frequencies.to("GHz"))
+    else:
+        print(f"{value:.1f} nH", type(point.failure).__name__, point.failure.stage)
+```
+
+Each point is the same calculation as a single call with that point's
+`ParameterSet`, and its values and evidence are the same, bit for bit.
+`select()` finds a point by its parameter values:
+
+```python
+single = run.evaluate(run.original, LinearModesSpec(), parameters=ParameterSet({l_c: 12.0 * u.nH}))
+(selected,) = sweep.select(parameters=ParameterSet({l_c: 12.0 * u.nH})).points
+assert selected.result.shapes.magnitude.tobytes() == single.shapes.magnitude.tobytes()
+run.close()
+```
+
+Any value that a single call accepts as a parameter can be swept, such as an
+inductor's `inductance`, a junction's `josephson_inductance` or
+`junction_capacitance`, or a capacitor's `capacitance`; the network matrix
+itself stays constant. The sweep reuses one compiled program for every point.
+
+A point whose calculation fails, for example because a nonzero mode's computed
+ω² is not positive, keeps `succeeded` False and its typed error in `failure`;
+the other points are computed as usual. A single call at that `ParameterSet`
+raises the same error. `collect()` gathers scalar selectors only, and the mode
+result has none, so read the modes point by point as above.
+
+With a Workspace the sweep is stored, and a later Run reads it back with
+`run.resolve(run.original, LinearModesSpec(), parameters=space)`.
+
+## Follow a mode from point to point
+
+Every point lists its modes in ascending frequency: mode `k` is the `k`-th
+lowest nonzero frequency at that point. Keep four facts in mind when you
+compare modes across points.
+
+**Ascending order follows the adiabatic branch.** While two modes stay apart,
+as at an avoided crossing, the `k`-th lowest frequency changes continuously with
+the parameter. Mode `k` therefore keeps a continuous frequency, and its shape
+changes character smoothly through the crossing. At a true crossing, where the
+gap closes (for example when a symmetry removes the coupling), ascending order
+changes branch at the crossing. Sampled points alone cannot tell a very narrow
+avoided crossing from a true one.
+
+**Signs can flip between points.** Each column is signed so that its
+largest-magnitude component is positive. When that component moves to another
+node between neighbouring points, the whole column changes sign. Compare shapes
+with the absolute value of an overlap, or align their signs first. Quantities
+built from squared amplitudes do not depend on the sign.
+
+**Close frequencies make individual shapes uncertain.** When two modes `k` and
+`j` are close, the error of each shape is about
+`residuals[k] × ω_max² / |ω_k² − ω_j²|` (the Davis–Kahan bound), where `ω_max` is
+the highest mode frequency of the point; the ratio is the same with `f` in place
+of `ω`. When the gap approaches that size, the two shapes are not reliable one by
+one, but the plane they span is. SCNSim applies no threshold here; which gap is
+too small is a decision for your study.
+
+**Matching modes across points is an interpretation.** SCNSim has no tool that
+matches modes across points, because the answer depends on how densely the
+parameter is sampled. A common approach pairs each mode with the mode of the
+previous point that has the largest C-weighted overlap `|V(p)ᵀ C V(p+1)|`:
+
+```python
+c = static.matrix.to("F").magnitude      # the same C at every point: only l_c changes
+previous = None
+for point in sweep.points:
+    if not point.succeeded:
+        previous = None
+        continue
+    shapes = point.result.shapes.to("V").magnitude
+    if previous is not None:
+        overlap = previous.T @ c @ shapes              # joules; ±1 J for an unchanged mode
+        match = np.argmax(np.abs(overlap), axis=0)     # previous mode of each current mode
+        shapes = shapes * np.sign(overlap[match, np.arange(shapes.shape[1])])
+        print(f"{point.parameters.values[l_c].to('nH').magnitude:.1f} nH", match)
+    previous = shapes
+```
+
+`static.row_coordinates` and `node_ids` share one order, so `c` and the shape
+rows line up. If a swept parameter changes the capacitance, evaluate
+`StaticCapacitanceSpec()` with each point's `ParameterSet` instead.
+
+With dense sampling this pairing follows the adiabatic branch, like ascending
+order. When a step skips a narrow avoided crossing, it follows the physical
+character instead. In this sweep, the step from 14 nH to 15 nH skips the
+crossing of the falling coupler mode with the pad_a mode: `match` is `[1 0 2]`,
+so the overlap pairs the lowest mode at 15 nH with the second mode at 14 nH,
+while ascending order keeps index 0 on the lowest branch. `argmax` can also
+give two current modes the same previous mode; a study that needs a one-to-one
+pairing must resolve that itself.
+
 ## What is refused
 
-`LinearModesSpec` accepts only `run.original` and one parameter point. A View
-reduced with `ptc()`, `transform_pair()` or `retain()`, a `ParameterSpace`, a
-Plan with a resistor or a transmission line, and a parameterized network matrix
-are refused before any computation. A nodal C that is not positive definite,
-for example a node joined only by inductors, raises
-`UnsupportedSingularCapacitanceForLinearModes`; nothing is regularized.
+`LinearModesSpec` accepts only `run.original`. A View reduced with `ptc()`,
+`transform_pair()` or `retain()`, a Plan with a resistor or a transmission
+line, and a parameterized network matrix are refused before any computation.
+A nodal C that is not positive definite, for example a node joined only by
+inductors, raises `UnsupportedSingularCapacitanceForLinearModes`; nothing is
+regularized.

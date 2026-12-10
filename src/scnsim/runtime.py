@@ -581,6 +581,11 @@ class CircuitRun:
                  parameters: ParameterSet | None = None,
                  precision: str | None = None, timing: str | None = None) -> LinearModesResult: ...
 
+    @overload
+    def evaluate(self, ref: NetworkViewRef, spec: LinearModesSpec, *,
+                 parameters: ParameterSpace,
+                 precision: str | None = None, timing: str | None = None) -> ParameterSweepResult: ...
+
     @run_activity
     def evaluate(
         self,
@@ -614,8 +619,6 @@ class CircuitRun:
         """Evaluate one typed Direct quantity without an unrelated sweep."""
         if isinstance(spec, (StaticCapacitanceSpec, StaticCapacitanceElementSpec)) and isinstance(parameters, ParameterSpace):
             raise RuntimePreparationError("Static capacitance currently supports a single ParameterSet", stage="preflight")
-        if isinstance(spec, LinearModesSpec) and isinstance(parameters, ParameterSpace):
-            raise RuntimePreparationError("LinearModesSpec supports a single ParameterSet", stage="preflight")
         started_ns = perf_counter_ns()
         if self._storage == "memory":
             return self._analyze_memory("evaluate_direct", ref, spec, parameters=parameters,
@@ -1872,8 +1875,6 @@ class CircuitRun:
 
         if isinstance(spec, (StaticCapacitanceSpec, StaticCapacitanceElementSpec)) and isinstance(parameters, ParameterSpace):
             raise RuntimePreparationError("Static capacitance currently supports a single ParameterSet", stage="preflight")
-        if isinstance(spec, LinearModesSpec) and isinstance(parameters, ParameterSpace):
-            raise RuntimePreparationError("LinearModesSpec supports a single ParameterSet", stage="preflight")
         if isinstance(spec, OptimizationSpec) and selector_views is None:
             ref, selector_views = self._optimization_views(spec, default_ref=ref)
         self._validate_direct_request(

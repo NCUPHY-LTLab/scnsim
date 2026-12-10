@@ -12,6 +12,10 @@ relatively perturbed primitive (network entry, capacitor or inductor):
   frequency changes by half of that relative eigenvalue change;
 - shape: ``p dv_i = sum_{j != i} v_j vⱼᵀ (p dK - λ_i p dC) v_i / (λ_i - λ_j)
   - v_i (v_iᵀ p dC v_i) / 2``, normalized by ``max |v_i|``.
+
+A ``ParameterSpace`` sweeps the same leaf point by point (Issue 68): each point
+is checked against the same oracle and bound, and must equal the single call
+at its ParameterSet bit for bit, in both storages.
 """
 from __future__ import annotations
 
@@ -28,9 +32,11 @@ from jsonschema import Draft202012Validator
 import numpy as np
 from referencing import Registry, Resource
 
-from scnsim import (CircuitPlan, CircuitRun, InMemoryLinearModesResult, LinearModesResult,
-                    LinearModesSpec, ParameterDefinitions, ParameterSpace, ParameterSpec,
-                    ReductionPipeline, RuntimePreparationError, SCNSimValidationError,
+from scnsim import (CircuitPlan, CircuitRun, InMemoryLinearModesResult,
+                    InMemoryParameterSweepResult, LinearModesResult, LinearModesSpec,
+                    NumericalResolutionUnresolved, ParameterDefinitions, ParameterSet,
+                    ParameterSpace, ParameterSpec, ParameterSweepResult, ReductionPipeline,
+                    RuntimePreparationError, SCNSimError, SCNSimValidationError,
                     SensitivitySpec, StaticCapacitanceSpec,
                     UnsupportedSingularCapacitanceForLinearModes, components, units as u)
 from scnsim.authoring.identity import canonical_plan_snapshot
@@ -109,15 +115,15 @@ def _coupled_matrix():
     return np.array([[CA + CM, -CM], [-CM, CB + CM]])
 
 
-def _coupled_plan():
+def _coupled_plan(inductance_a=LA * u.H):
     """Two grounded LCs whose capacitance, with the coupling, is one network."""
     plan = CircuitPlan(id="coupled_lc")
     net = plan.add(components.capacitance_network(
         id="maxwell", terminals=("a", "b"), matrix=_coupled_matrix() * u.F))
-    for terminal, inductance in (("a", LA), ("b", LB)):
+    for terminal, inductance in (("a", inductance_a), ("b", LB * u.H)):
         bus = plan.bus(id="pad_" + terminal)
         plan.link(id="wire_" + terminal, endpoints=(bus, net.pin(terminal)))
-        inductor = plan.add(components.inductor(id="l_" + terminal, inductance=inductance * u.H))
+        inductor = plan.add(components.inductor(id="l_" + terminal, inductance=inductance))
         plan.branch(id="l_" + terminal + "_branch", at=bus, elements=(inductor,), end=plan.ground)
     return plan
 
@@ -139,6 +145,45 @@ def _floating_plan():
     plan.link(id="wire_b", endpoints=(pad_b, net.pin("b")))
     inductor = plan.add(components.inductor(id="junction", inductance=FLOAT_L * u.H))
     plan.series(id="junction_series", start=pad_a, elements=(inductor,), end=pad_b)
+    return plan
+
+
+# The two bare frequencies 1/sqrt(L C_ii) of the coupled pair are equal at
+# L_CROSS; the sweep of pad_a's inductance passes through it.
+L_CROSS = LB * (CB + CM) / (CA + CM)
+SWEEP_LA = (6.0e-9, 7.0e-9, 8.0e-9, L_CROSS, 8.5e-9, 9.5e-9, 11.0e-9)
+
+# 2⁻⁴⁶ F (about 14.2 fF) on each pad: its square root is a power of two, so the
+# Cholesky factor and the reduced matrix of the grounded pair are exact.
+PAIR_C = 2.0 ** -46
+# 1/LARGE_L is far below half an ulp of 1/FLOAT_L, so pad_a's stiffness rounds
+# to the junction's alone and the assembled K is exactly singular.
+LARGE_L = 1.0e30
+GROUND_L = (8.0e-9, LARGE_L, 12.0e-9)
+
+
+def _sweep_parameter(baseline):
+    definitions = ParameterDefinitions(id="sweep_inputs")
+    return definitions.parameter(id="l", baseline=baseline * u.H, spec=ParameterSpec(unit=u.H))
+
+
+def _grounded_pair_plan(inductance):
+    """Two pads joined by a junction; one more inductor ties pad_a to ground.
+
+    Both pads reach ground inductively, so no mode has zero frequency by
+    topology. With ``LARGE_L`` the computed K is singular all the same, and
+    the eigenvalue of the mode that the ground inductor sets is exactly 0.
+    """
+    plan = CircuitPlan(id="grounded_pair")
+    net = plan.add(components.capacitance_network(
+        id="maxwell", terminals=("a", "b"), matrix=np.diag([PAIR_C, PAIR_C]) * u.F))
+    pad_a, pad_b = plan.bus(id="pad_a"), plan.bus(id="pad_b")
+    plan.link(id="wire_a", endpoints=(pad_a, net.pin("a")))
+    plan.link(id="wire_b", endpoints=(pad_b, net.pin("b")))
+    junction = plan.add(components.inductor(id="junction", inductance=FLOAT_L * u.H))
+    plan.series(id="junction_series", start=pad_a, elements=(junction,), end=pad_b)
+    ground = plan.add(components.inductor(id="l_ground", inductance=inductance))
+    plan.branch(id="ground_branch", at=pad_a, elements=(ground,), end=plan.ground)
     return plan
 
 
@@ -249,6 +294,57 @@ def _evaluate(plan, storage, directory, spec):
         return run.evaluate(run.original, spec)
     finally:
         run.close()
+
+
+def _failure_record(error):
+    """Type, kind, stage and evidence of a typed failure, with exact array bits."""
+    return {"type": type(error).__name__, "kind": error.kind, "stage": error.stage,
+            "evidence": _tree(dict(error.evidence))}
+
+
+def _outcome(point):
+    return _public(point.result) if point.succeeded else _failure_record(point.failure)
+
+
+def _sweep_runs(plan, parameter, values, storage, directory):
+    """One sweep, the single call at each of its points and, for a Workspace, the readback.
+
+    Returns the sweep and its point outcomes, the outcome of each single call
+    (its public values, or the typed error it raised), the outcomes of the
+    points that ``select`` finds for the last value, and the outcomes that
+    ``resolve`` reads from a reopened Workspace (``None`` in memory).
+    """
+    def open_run():
+        return CircuitRun(plan=plan, storage=storage, precision="float64",
+                          **({"workspace": Path(directory)} if storage == "workspace" else {}))
+
+    space = ParameterSpace.grid(axes={parameter: np.array(values) * u.H})
+    run = open_run()
+    try:
+        sweep = run.evaluate(run.original, LinearModesSpec(), parameters=space)
+        outcomes = [_outcome(point) for point in sweep.points]
+        selected = [_outcome(point) for point in
+                    sweep.select(parameters=ParameterSet({parameter: values[-1] * u.H})).points]
+        singles = []
+        for value in values:
+            try:
+                single = run.evaluate(run.original, LinearModesSpec(),
+                                      parameters=ParameterSet({parameter: value * u.H}))
+            except SCNSimError as error:
+                singles.append(_failure_record(error))
+            else:
+                singles.append(_public(single))
+    finally:
+        run.close()
+    readback = None
+    if storage == "workspace":
+        run = open_run()
+        try:
+            readback = [_outcome(point) for point in
+                        run.resolve(run.original, LinearModesSpec(), parameters=space).points]
+        finally:
+            run.close()
+    return sweep, outcomes, singles, selected, readback
 
 
 class CapacitanceNetworkTests(unittest.TestCase):
@@ -418,8 +514,82 @@ class LinearModeStorageTests(unittest.TestCase):
         self.assertEqual(_tree(dict(errors[0].evidence)), _tree(dict(errors[1].evidence)))
 
 
+class LinearModeSweepTests(unittest.TestCase):
+    def test_every_point_matches_the_oracle_through_the_crossing_of_the_bare_frequencies(self):
+        parameter = _sweep_parameter(LA)
+        run = CircuitRun(plan=_coupled_plan(parameter), storage="memory", precision="float64")
+        try:
+            sweep = run.evaluate(run.original, LinearModesSpec(), parameters=ParameterSpace.grid(
+                axes={parameter: np.array(SWEEP_LA) * u.H}))
+        finally:
+            run.close()
+        self.assertIsInstance(sweep, InMemoryParameterSweepResult)
+        self.assertEqual(len(sweep.points), len(SWEEP_LA))
+        matrix = _coupled_matrix()
+        dominant = []
+        for inductance, point in zip(SWEEP_LA, sweep.points, strict=True):
+            self.assertTrue(point.succeeded)
+            result = point.result
+            self.assertIsInstance(result, InMemoryLinearModesResult)
+            self.assertEqual(result.nodes, ("pad_a", "pad_b"))
+            eigenvalues, shapes = _pencil_oracle(matrix, np.diag([1 / inductance, 1 / LB]))
+            frequency, shape = _conditions(eigenvalues, shapes, [
+                *_entry_perturbations(matrix), _inductor_perturbation([1.0, 0.0], inductance),
+                _inductor_perturbation([0.0, 1.0], LB)])
+            for mode in range(2):
+                label = f"swept L_a={inductance!r} H mode {mode}"
+                assert_forward(self, label + " frequency", result.frequencies.to("hertz").magnitude[mode],
+                               np.sqrt(eigenvalues[mode]) / (2 * np.pi), frequency[mode], "hertz")
+                assert_forward(self, label + " shape", result.shapes.to("volt").magnitude[:, mode],
+                               shapes[:, mode], shape[mode], "volt")
+            columns = np.abs(result.shapes.magnitude)
+            dominant.append(tuple(result.nodes[np.argmax(columns[:, mode])] for mode in range(2)))
+        # Ascending order follows the adiabatic branch: the lower mode lives on
+        # pad_b while pad_a's bare frequency is the higher one, then on pad_a.
+        self.assertEqual(dominant[0], ("pad_b", "pad_a"))
+        self.assertEqual(dominant[-1], ("pad_a", "pad_b"))
+
+    def test_each_point_equals_its_single_call_in_both_storages_and_after_reopening(self):
+        parameter = _sweep_parameter(LA)
+        plan = _coupled_plan(parameter)
+        with TemporaryDirectory() as directory:
+            memory = _sweep_runs(plan, parameter, SWEEP_LA, "memory", None)
+            workspace = _sweep_runs(plan, parameter, SWEEP_LA, "workspace", directory)
+        self.assertIsInstance(memory[0], InMemoryParameterSweepResult)
+        self.assertIsInstance(workspace[0], ParameterSweepResult)
+        for storage, (_, outcomes, singles, selected, _) in (("memory", memory), ("workspace", workspace)):
+            with self.subTest(storage=storage):
+                self.assertEqual(outcomes, singles)
+                self.assertEqual(selected, outcomes[-1:])
+        self.assertEqual(memory[1], workspace[1])
+        self.assertEqual(workspace[4], workspace[1])
+
+    def test_a_failed_point_stays_in_the_sweep_and_its_single_call_raises(self):
+        parameter = _sweep_parameter(GROUND_L[0])
+        plan = _grounded_pair_plan(parameter)
+        with TemporaryDirectory() as directory:
+            memory = _sweep_runs(plan, parameter, GROUND_L, "memory", None)
+            workspace = _sweep_runs(plan, parameter, GROUND_L, "workspace", directory)
+        for storage, (_, outcomes, singles, _, _) in (("memory", memory), ("workspace", workspace)):
+            with self.subTest(storage=storage):
+                self.assertEqual([outcome.get("type") for outcome in outcomes],
+                                 [None, "NumericalResolutionUnresolved", None])
+                self.assertEqual(outcomes[1]["stage"], "linear_modes_spectrum")
+                self.assertEqual([outcomes[0]["zero_frequency_count"], outcomes[2]["zero_frequency_count"]],
+                                 [0, 0])
+                # The single call at the failed point raised this same error.
+                self.assertEqual(outcomes, singles)
+        self.assertEqual(memory[1], workspace[1])
+        self.assertEqual(workspace[4], workspace[1])
+        failed = memory[0].points[1]
+        self.assertFalse(failed.succeeded)
+        self.assertIsInstance(failed.failure, NumericalResolutionUnresolved)
+        with self.assertRaises(NumericalResolutionUnresolved):
+            failed.result
+
+
 class LinearModeRefusalTests(unittest.TestCase):
-    def test_reduced_views_sweeps_and_lossy_plans_are_refused_before_an_attempt(self):
+    def test_reduced_views_lossy_plans_and_static_capacitance_sweeps_are_refused_before_an_attempt(self):
         definitions = ParameterDefinitions(id="sweep_inputs")
         capacitance = definitions.parameter(id="c", baseline=CA * u.F, spec=ParameterSpec(unit=u.F))
         plan = CircuitPlan(id="refusals")
@@ -437,10 +607,12 @@ class LinearModeRefusalTests(unittest.TestCase):
                             self.assertRaises(SCNSimValidationError) as caught:
                         run.evaluate(retained, LinearModesSpec())
                     self.assertEqual(caught.exception.stage, "preflight")
+                    # Linear modes accept a ParameterSpace; static capacitance does not.
                     sweep = ParameterSpace.grid(axes={capacitance: [CA, CB] * u.F})
-                    with self.subTest(storage=storage, case="sweep"), \
-                            self.assertRaises(RuntimePreparationError):
-                        run.evaluate(run.original, LinearModesSpec(), parameters=sweep)
+                    with self.subTest(storage=storage, case="static capacitance sweep"), \
+                            self.assertRaises(RuntimePreparationError) as refused:
+                        run.evaluate(run.original, StaticCapacitanceSpec(), parameters=sweep)
+                    self.assertEqual(refused.exception.stage, "preflight")
                 finally:
                     run.close()
 

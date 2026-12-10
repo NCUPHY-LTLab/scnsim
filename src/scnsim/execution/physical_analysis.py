@@ -413,8 +413,9 @@ class ChunkedResultSink:
                    "summary_json": {}}
 
 
-# Frequency-free leaves that a ParameterSpace cannot sweep. They have no
-# frequency work and no root; one whole-point frame evaluates them.
+# Frequency-free leaves. They have no frequency work and no root, so one
+# whole-point frame evaluates each requested point. Linear modes accept a
+# ParameterSpace; Runtime refuses one for static capacitance.
 _WHOLE_POINT_TYPES = frozenset(('static_capacitance', 'static_capacitance_element', 'linear_modes'))
 
 
@@ -1832,7 +1833,12 @@ class PhysicalAnalysis:
         return terminal
 
     def _run_whole_point(self, points):
-        """Run the one requested point of a frequency-free whole-point leaf."""
+        """Run each requested point of a frequency-free whole-point leaf in order.
+
+        Each point is the same frame a single call evaluates. As in
+        ``_run_native_sweep``, a Sweep keeps a failed point as data and a
+        single point raises its typed failure.
+        """
         point_count = 0
         for ordinal, point in enumerate(points):
             point_count += 1
@@ -1841,7 +1847,7 @@ class PhysicalAnalysis:
                 point, result, dependencies, source_index=ordinal, origin='requested_point',
                 cache_hit=False, numerical_source_id=result.id,
             ))
-            if result.failure is not None:
+            if result.failure is not None and self.analysis['parameter_source']['kind'] == 'point':
                 raise numerical_error(result.failure)
         return {'type': self.spec['type'], 'point_count': point_count,
                 'backend': self.backend.native_program_identity('evaluate')}
