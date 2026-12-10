@@ -267,13 +267,13 @@ class BranchADFrame(NamedTuple):
 
 
 def _branch_ad(branch_function, candidate, omega, seeds, prior_check_status=0,
-               prior_certificate_status=0, completed_branches=None, completed_branch_errors=None):
+               prior_certificate_status=0, completed_branches=None):
     import jax
     import jax.numpy as jnp
     with jax.enable_x64(True):
         def values(point, frequencies, starts):
             outcome = branch_function(point, frequencies, starts,
-                                      prior_check_status, prior_certificate_status, completed_branches, completed_branch_errors)
+                                      prior_check_status, prior_certificate_status, completed_branches)
             return outcome.values, outcome
         _, linearized, outcome = jax.linearize(values, candidate, omega, seeds, has_aux=True)
         # Linearized inputs are tangent trees: discrete candidate leaves
@@ -705,16 +705,17 @@ class NativePhysicalFunction:
         """Declared seed ordinal to the SAME detached compiled root callable."""
         return self._root_functions[start_index]
 
-    def completed_numeric_function(self, theta, omega, completed_branches,
-                                   completed_branch_errors):
+    def completed_numeric_function(self, theta, omega, completed_branches):
         """Same candidate(theta) and implicit branches from current owned packets.
 
-        The host supplies only packets/errors produced for this exact point.
-        No coefficients, packet or Error is captured in a static source key.
-        Catalogue selection is discrete; AD is the selected local equation.
+        The host supplies only packets produced for this exact point, and joins
+        the evidence of their branches to this frame's after the call
+        (``frame_evidence.after_completed``). No coefficients or packet is
+        captured in a static source key. Catalogue selection is discrete; AD is
+        the selected local equation.
         """
         return self.completed_primal_function(self.candidate_function(theta), omega,
-            completed_branches, completed_branch_errors)
+            completed_branches)
 
     def coupling_function(self, observable_index):
         return self._coupling_functions[observable_index]
@@ -980,7 +981,7 @@ def compile_native_program(quantity_program, inputs, *, capabilities=None, core=
         if index not in branch_observable_indices)
 
     def branch_values_function(point, omega, seeds, prior_check_status=0,
-                               prior_certificate_status=0, completed_branches=None, completed_branch_errors=None):
+                               prior_certificate_status=0, completed_branches=None):
         """SAME differentiable root/coupling subtree, with original stage order.
 
         Raw aggregate and bounded response-AD composition share this callable.
@@ -998,9 +999,6 @@ def compile_native_program(quantity_program, inputs, *, capabilities=None, core=
             certificate_status = jnp.asarray(prior_certificate_status, dtype=jnp.int32)
             branch_packets = []
             packet_by_start = {}
-            if completed_branch_errors is not None:
-                from .native_sparse import archive_completed_primal_errors
-                archive_completed_primal_errors(completed_branch_errors)
             supplied = {} if completed_branches is None else dict(completed_branches)
             if completed_branches is not None and tuple(start for start, _ in completed_branches) != tuple(start for start, _ in root_entries):
                 raise ValueError('completed branch packets differ from compiled ordered root starts')
@@ -1087,7 +1085,7 @@ def compile_native_program(quantity_program, inputs, *, capabilities=None, core=
                          for index, value in zip(response_observable_indices, response_values, strict=True))
         return compact_leaf_projection_function(selected, branch_values, branch_available)
 
-    def consume_point(point, omega, seeds, completed_branches=None, completed_branch_errors=None):
+    def consume_point(point, omega, seeds, completed_branches=None):
         import jax
         import jax.numpy as jnp
         from .jax_core import first
@@ -1107,7 +1105,7 @@ def compile_native_program(quantity_program, inputs, *, capabilities=None, core=
                 (check_status, certificate_status), result = jax.lax.scan(
                     body, (check_status, certificate_status), omega[positions])
                 outcomes.append(result)
-            branch = branch_values_function(point, omega, seeds, check_status, certificate_status, completed_branches, completed_branch_errors)
+            branch = branch_values_function(point, omega, seeds, check_status, certificate_status, completed_branches)
             check_status, certificate_status = branch.check_status, branch.certificate_status
             branch_packets, quantity_packets = branch.branch_packets, branch.quantity_packets
             packet_by_start, packet_by_observable = dict(branch_packets), dict(quantity_packets)
@@ -1156,20 +1154,20 @@ def compile_native_program(quantity_program, inputs, *, capabilities=None, core=
             jnp.float64 if precision == 'float64' else jnp.float32)
 
     seed_count = len(quantity_program.branch_starts_rad_s)
-    def completed_primal_function(candidate_state, omega, completed_branch_packets, completed_branch_errors=None):
+    def completed_primal_function(candidate_state, omega, completed_branch_packets):
         """Consume actual continuation packets, without restarting any root.
 
         The operation owns association with the same candidate/core/View/mesh.
         Completed packets consume the same local implicit derivative rule;
-        discrete search/selection is never differentiated. Actual selected
-        branch Errors are recharged by the shared branch subtree.
+        discrete search/selection is never differentiated. The evidence of the
+        selected branches is joined to the consuming frame's on the host.
         """
         import jax
         import jax.numpy as jnp
         with jax.enable_x64(True):
             return consume_point(candidate_state, omega,
                 jnp.zeros((seed_count,), dtype=omega.dtype),
-                completed_branch_packets, completed_branch_errors)
+                completed_branch_packets)
 
     rd = 'float64'  # Original physical operands; selected numerical dtype explicit below.
     cd = 'complex128' if precision == 'float64' else 'complex64'

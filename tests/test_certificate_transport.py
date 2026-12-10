@@ -22,8 +22,8 @@ replacement can be judged against them:
 The evidence object a checked call returns is opaque here: it is only handed
 to the two projections. A row is named by its role, stage, derivative order
 and dependency, never by ``site`` or by its position. The one exception is
-``SiteAndRowOrderTests``, which pins ``site`` and the row order as they are
-today because Issue 48 is due to change them.
+``SiteAndRowOrderTests``, which pins ``site`` and the row order as Issue 48
+(decision 1) defines them.
 
 No tolerance is asserted. What an entry reports is structural: its status
 code, its two flags, and whether its residual numbers are finite, infinite,
@@ -666,56 +666,72 @@ class SinglePrecisionTests(CertificateTestCase):
 
 
 class SiteAndRowOrderTests(CertificateTestCase):
-    """The one place that pins ``site`` and the order of rows.
+    """The one place that pins ``site`` and the order of rows (Issue 48, decision 1).
 
-    Today ``site`` is the path of an equation in the traced program: its index
-    among all equations of that program, JAX's own included, preceded for a
-    nested program by the path of the enclosing equation, the name of the
-    parameter that holds the nested program and, for ``cond``, the branch
-    index. A primitive that solves several equations appends
-    ``('equation', ordinal)``. Rows are sorted by the text of ``site``, so
-    ``(22,)`` comes before ``(7,)``. Issue 48 decides what ``site`` means next;
-    its last step changes this test and no other.
+    ``site`` is ``(n,)``: the position of an equation among SCNSim's equations
+    of its frame, counted from 0 in program order, depth first. An equation in
+    a branch or a loop body counts once, at its place; both branches of a
+    ``cond`` count, in branch order, whichever ran; a primitive that solves
+    several equations counts each; the rows a sequentially mapped body hands
+    over count at the place of the mapped call. JAX's own equations do not
+    count. Rows are returned in that order. An availability fact is numbered
+    the same way among the frame's facts.
     """
 
-    def test_site_labels_and_row_order_as_of_today(self):
+    def test_site_is_the_position_among_the_frames_equations(self):
+        primal, tangent, adjoint, mixed = (
+            RowName(role, stage, order, ('loss',)) for role, stage, order in (
+                ('primal', 3, 0), ('tangent', 4, 1), ('adjoint', 4, 1), ('mixed', 4, 2)))
         direct_row = RowName('primal', 3, 0, ('direct',))
-        loss_row = RowName('primal', 3, 0, ('loss',))
+        direct_tangent = RowName('tangent', 4, 1, ('direct',))
         loop_row = RowName('primal', 3, 0, ('loop',))
         one_trip = (padded((RUN,)), np.int32(1))
+
+        def solve_around_a_mapped_body(values, rhs, plan, count):
+            before = solve(values, rhs, dependency=('before',)).value
+            _, solution = checked_sequential_primal(while_trips)(values, before, plan, count)
+            return solve(values, solution, stage=7, dependency=('after',)).value
+
         frames = (
-            ('one solve', checked_call(direct, VALUES, RHS),
-             [((0,), direct_row)]),
+            ('one solve', checked_call(direct, VALUES, RHS), [((0,), direct_row)]),
             ('reverse mode', checked_call(reverse(squared_norm), VALUES, RHS),
-             [((22,), RowName('adjoint', 4, 1, ('loss',))), ((7,), loss_row)]),
+             [((0,), primal), ((1,), adjoint)]),
+            # The primal and tangent equations of one jet primitive count one each.
             ('forward mode', checked_call(forward(squared_norm), VALUES, RHS, DIRECTION),
-             [((1, 'equation', 0), loss_row),
-              ((1, 'equation', 1), RowName('tangent', 4, 1, ('loss',)))]),
+             [((0,), primal), ((1,), tangent)]),
             ('second forward derivative', checked_call(second_forward, VALUES, RHS, DIRECTION),
-             [((20,), RowName('tangent', 4, 1, ('direct',))),
-              ((4, 'equation', 0), direct_row),
-              ((4, 'equation', 1), RowName('tangent', 4, 1, ('direct',))),
-              ((70,), RowName('mixed', 4, 2, ('direct',)))]),
+             [((0,), direct_row), ((1,), direct_tangent), ((2,), direct_tangent),
+              ((3,), RowName('mixed', 4, 2, ('direct',)))]),
+            ('forward over reverse', checked_call(forward_over_reverse, VALUES, RHS, DIRECTION),
+             [((0,), primal), ((1,), tangent), ((2,), adjoint), ((3,), mixed)]),
+            # Branch 0 is the false branch; the branch that did not run counts too.
             ('cond', checked_call(one_of_two_branches, np.bool_(True), VALUES, RHS),
-             [((1, 'branches', 0, 1), RowName('primal', 7, 0, ('false branch',))),
-              ((1, 'branches', 1, 0), RowName('primal', 3, 0, ('true branch',)))]),
-            ('while_loop', checked_call(while_trips, VALUES, RHS, *one_trip),
-             [((1, 'body_jaxpr', 14), loop_row)]),
+             [((0,), RowName('primal', 7, 0, ('false branch',))),
+              ((1,), RowName('primal', 3, 0, ('true branch',)))]),
+            ('while_loop', checked_call(while_trips, VALUES, RHS, *one_trip), [((0,), loop_row)]),
             ('scan', checked_call(scan_trips, VALUES, RHS, np.array((RUN,), dtype=np.int32)),
-             [((0, 'jaxpr', 9), loop_row)]),
-            # The row of a sequentially mapped body keeps the path it has inside that body.
-            ('sequential map',
-             checked_call(checked_sequential_primal(while_trips), VALUES, RHS, *one_trip),
-             [((1, 'body_jaxpr', 14), loop_row)]),
+             [((0,), loop_row)]),
+            ('sequential map', checked_call(checked_sequential_primal(while_trips), VALUES, RHS,
+                                            *one_trip),
+             [((0,), loop_row)]),
+            ('equations around a sequential map',
+             checked_call(solve_around_a_mapped_body, VALUES, RHS, *one_trip),
+             [((0,), RowName('primal', 3, 0, ('before',))), ((1,), loop_row),
+              ((2,), RowName('primal', 7, 0, ('after',)))]),
         )
         for label, call, expected in frames:
             with self.subTest(frame=label):
                 self.assertEqual([(row.site, name_of(row)) for row in call.certificates], expected)
-        # An availability fact is labelled with the path of the check its rule emitted.
-        chart = checked_call(chart_forward, CHART_MATRIX, UNIQUE_LARGEST, CHART_DIRECTION)
-        self.assertEqual([row.site for row in chart.certificates], [(61,)])
-        self.assertEqual([fact.site for fact in chart.availability], [(9,)])
 
+    def test_facts_are_numbered_among_the_frames_facts(self):
+        chart = checked_call(chart_forward, CHART_MATRIX, UNIQUE_LARGEST, CHART_DIRECTION)
+        self.assertEqual([row.site for row in chart.certificates], [(0,)])
+        self.assertEqual([fact.site for fact in chart.availability], [(0,)])
+        # Two equations and one fact: the fact is the frame's first fact.
+        beside = checked_call(loss_gradient_beside_chart, np.float64(1.0), VALUES, RHS,
+                              CHART_MATRIX, UNIQUE_LARGEST)
+        self.assertEqual([row.site for row in beside.certificates], [(0,), (1,)])
+        self.assertEqual([fact.site for fact in beside.availability], [(0,)])
 
 if __name__ == '__main__':
     unittest.main()

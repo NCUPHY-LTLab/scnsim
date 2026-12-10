@@ -99,19 +99,22 @@ def _candidate_tangents(native, frame, directions, *, backend, owner, basis_kind
 
 def _branch_frame(native, candidate, omega, seeds, check_status, certificate_status,
                   *, backend, owner, completed_branches=None, completed_branch_errors=None):
+    from ..numerics import frame_evidence
     if completed_branches is not None:
         from ..numerics.native_program import bind_completed_branches
         completed_branches = bind_completed_branches(completed_branches)
     variant = branch_ad_variant(native, candidate, omega, seeds, check_status,
                                 certificate_status, device=backend.device,
-                                completed_branches=completed_branches,
-                                completed_branch_errors=completed_branch_errors)
+                                completed_branches=completed_branches)
     error, frame = backend.execute_native(
         variant.function, candidate, omega, seeds, check_status, certificate_status,
-        *((completed_branches,completed_branch_errors) if completed_branches is not None else ()),
+        *((completed_branches,) if completed_branches is not None else ()),
         precision=backend.precision, compile_key=variant.key,
         owner=owner, phase='native_ad_joint_branches',
     )
+    if completed_branches is not None:
+        # The frame continues from the completed branches: their rows are its own.
+        error = frame_evidence.after_completed(error, completed_branch_errors)
     return error, frame
 
 
@@ -130,9 +133,8 @@ def candidate_ad_variant(native, theta, *, device):
 
 
 def branch_ad_variant(native, candidate, omega, seeds, check_status,
-                      certificate_status, *, device, completed_branches=None, completed_branch_errors=None):
+                      certificate_status, *, device, completed_branches=None):
     """Return the exact checked joint-branch frame recipe shared with warmup."""
-    from ..numerics import frame_evidence
     from ..numerics.native_sparse import checked_native
     from .variant_plan import ExecutionVariant
 
@@ -140,12 +142,11 @@ def branch_ad_variant(native, candidate, omega, seeds, check_status,
     if completed_branches is not None:
         from ..numerics.native_program import bind_completed_branches
         completed_branches = bind_completed_branches(completed_branches)
-        operands = (*operands, completed_branches, completed_branch_errors)
+        operands = (*operands, completed_branches)
     key = native.variant_key(
         'branch_ad', device=device, operands=operands,
         transform=('checked_joint_branch_linearization' if completed_branches is None
-                   else ('checked_completed_branch_linearization',
-                         frame_evidence.structure(completed_branch_errors))),
+                   else 'checked_completed_branch_linearization'),
     )
     return ExecutionVariant('branch_ad', key,
         checked_native(native.branch_ad_function), _abstract_operands(operands))

@@ -85,11 +85,10 @@ class ObjectiveProgram:
         # immutable plan; compilation has no upward execution dependency.
         transform = 'vjp' if derivative else 'checked_value'
         if completed:
-            from ..numerics import frame_evidence
             from ..numerics.native_program import bind_completed_branches
             arguments = (arguments[0], arguments[1], bind_completed_branches(arguments[2]), *arguments[3:])
-            transform = ('checked_completed_objective_vjp' if derivative else 'checked_completed_objective_value',
-                         frame_evidence.structure(arguments[3]))
+            transform = ('checked_completed_objective_vjp' if derivative
+                         else 'checked_completed_objective_value')
         key = (native.variant_key('value', device=device, operands=arguments,
                                   transform=transform),
                ('objective_loss', self.loss.structural_record()))
@@ -104,17 +103,23 @@ class ObjectiveProgram:
             packets, original_errors = completed
             from ..numerics.native_program import bind_completed_branches
             packets = bind_completed_branches(packets)
-            arguments = (arguments[0], arguments[1], packets, original_errors, self.coefficient_operands())
+            arguments = (arguments[0], arguments[1], packets, self.coefficient_operands())
         key, function, operands = self.execution_variant(native, arguments, derivative=derivative,
                                                          device=device, completed=completed is not None)
         borrowed = (nullcontext() if program_owner is None else
                     program_owner.hold_exact_core(native.core))
         with borrowed:
-            return native_executor(function,
+            error, values = native_executor(function,
                 *operands, precision=self.precision, compile_key=key,
                 owner=program_owner,
                 phase='physical_objective_value_gradient' if derivative else 'physical_objective_value',
                 details={'objective_count': len(self.loss.objectives)})
+        if completed is not None:
+            # The objective continues from the completed root branches, so
+            # their rows belong to its frame, in front of its own.
+            from ..numerics import frame_evidence
+            error = frame_evidence.after_completed(error, original_errors)
+        return error, values
 
     def _function(self, native, *, derivative, completed=False):
         """Stable same-frame loss body, with no graph interpreter or live point."""
@@ -136,11 +141,11 @@ class ObjectiveProgram:
                     return payload.total_cost, (result, payload)
 
                 if completed:
-                    def body(theta, omega, packets, original_errors, coefficients):
-                        # The native producer rebuilds candidate(theta), consumes
-                        # actual same-point packets with implicit root rules and
-                        # archives their original selected checked Errors.
-                        return result_loss(raw(theta, omega, packets, original_errors), coefficients)
+                    def body(theta, omega, packets, coefficients):
+                        # The native producer rebuilds candidate(theta) and
+                        # consumes actual same-point packets with implicit
+                        # root rules.
+                        return result_loss(raw(theta, omega, packets), coefficients)
                 else:
                     def body(theta, omega, seeds, coefficients):
                         return result_loss(raw(theta, omega, seeds), coefficients)
@@ -173,7 +178,7 @@ class ObjectiveProgram:
         in declaration order. The injected host runner owns bounded response
         residual/replay and certificate projection, never another loss model.
         Root-only work uses the same native joint callable directly. Optional
-        completed=(ordered packets, original selected checked Errors) is an
+        completed=(ordered packets, the evidence their branch calls returned) is an
         operation-owned same-point operand; candidate(theta) and local implicit
         derivatives remain traced, and no completed arrays enter static caches.
         """

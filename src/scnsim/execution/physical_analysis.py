@@ -63,7 +63,7 @@ def execute_native_branch_packet(native, candidate, start_index, seed, *, backen
             compile_key=compile_key, owner=program_owner,
             phase='native_root_branch', details={'start_index': start_index},
         )
-    frame_evidence.raise_foreign(error, frame=frame_evidence.FrameKind.SCALAR)
+    frame_evidence.raise_foreign(error, frame=frame_evidence.FrameKind.PRIMAL)
     row = next(row for row in native.root_layout if row['start_index'] == start_index)
     result = project_native_root(row['declaration'], packet)
     return result, packet, error
@@ -141,7 +141,7 @@ def acquire_native_root(program, native, candidate, row, seed, *, backend,
 def acquire_completed_root_frame(program, inputs, *, backend, program_owner,
                                  operation_resources=None,
                                  discover=False, affine_evidence=None):
-    """Acquire current-point packets/archives once for value and local AD.
+    """Acquire current-point packets and their evidence once for value and local AD.
 
     Only original-point acquisition enables declared discovery. Later points
     use supplied branch anchors; each owns its own checked packets and Errors.
@@ -986,7 +986,7 @@ class PhysicalAnalysis:
                          **(self._native_slot_admission or {})},
             )
         # Owned lane failures are left to the ordered status reducers.
-        frame_evidence.raise_foreign(outcome.errors, frame=frame_evidence.FrameKind.LANES)
+        frame_evidence.raise_foreign(outcome.errors, frame=frame_evidence.FrameKind.PRIMAL)
         return outcome
 
     def _native_frequency_slots(self, native):
@@ -1598,20 +1598,14 @@ class PhysicalAnalysis:
                         if coupling['midpoint'] else omega_source[coupling['evaluation_index']]
                     )
                 branch_errors = tuple(root_errors[index] for index in coupling['branch_indices'])
-                operands = (candidate, branch_packets, evaluation, branch_errors)
+                operands = (candidate, branch_packets, evaluation)
                 from ..numerics import frame_evidence
-                from ..numerics.native_sparse import (checked_native,
-                    archive_completed_primal_errors)
+                from ..numerics.native_sparse import checked_native
                 from ..numerics.evidence import project_native_coupling
-                coupling_function = native.coupling_function(public['observable_index'])
-                def complete_coupling(point, packets, frequency, errors):
-                    archive_completed_primal_errors(errors)
-                    return coupling_function(point,packets,frequency)
-                checked = checked_native(complete_coupling)
+                checked = checked_native(native.coupling_function(public['observable_index']))
                 compile_key = native.coupling_variant_key(
                     public['observable_index'], device=self.backend.device,
-                    operands=operands, transform=('checked_completed_value',
-                        frame_evidence.structure(branch_errors)),
+                    operands=operands, transform='checked_completed_value',
                 )
                 candidate_scope = (nullcontext() if self.operation_resources is None else
                                    self.operation_resources.candidate_compute())
@@ -1625,7 +1619,10 @@ class PhysicalAnalysis:
                             details={'operation': 'evaluate',
                                      'observable_index': public['observable_index']},
                         )
-                frame_evidence.raise_foreign(checked_error, frame=frame_evidence.FrameKind.SCALAR)
+                # The coupling continues from the completed root branches,
+                # so their rows belong to its frame, in front of its own.
+                checked_error = frame_evidence.after_completed(checked_error, branch_errors)
+                frame_evidence.raise_foreign(checked_error, frame=frame_evidence.FrameKind.PRIMAL)
                 selected = project_native_coupling(public['quantity_key'], packet)
                 from dataclasses import asdict
                 facts = record_document(selected.evidence_bytes)

@@ -1,19 +1,20 @@
 """The certificate ledger and the pass that fills it.
 
 ``scnsim.numerics.certificate_transport`` brings the certificate of every
-equation out of a compiled JAX program as an ordinary output (Issue 48). No
-caller uses it yet. ``test_certificate_transport_parity.py`` requires that it
-returns the rows of the current transport; these tests cover what that
-comparison cannot show:
+equation out of a compiled JAX program as an ordinary output (Issue 48).
+``test_certificate_transport.py`` pins the rows it returns; these tests cover
+the pass and the ledger themselves:
 
 - the module reaches JAX through public interfaces only;
-- an equation the pass cannot reach stops the trace with a typed error;
+- an equation the pass cannot reach stops the trace with a typed error, and
+  one it did not record cannot be compiled;
 - one slot per site: its first failure, otherwise its latest execution;
 - the value of a frame that did not run, built from ``jax.eval_shape``;
 - 32-bit certificate arrays stay 32-bit inside the ledger;
 - a ledger is an input of ``jax.jit``, and ``jax.tree.map`` slices one lane;
-- an equation failure is not returned as a foreign check, and the current
-  transport still records its own frames;
+- the rows of completed frames join the frame that consumes them;
+- an equation failure is not returned as a foreign check, and a frame inside
+  another records its equations in both;
 - the two identity primitives are inert outside a certified frame.
 
 The fixture system and its functions are those of
@@ -34,11 +35,10 @@ import numpy as np
 from scnsim.numerics import certificate_transport
 from scnsim.numerics.certificate_transport import (
     AVAILABLE_WHERE_ABSENT, AvailabilityKey, CertificateTransportError, EquationKey, Evidence,
-    Slot, absent_evidence, attach_evidence, certified, certified_sequential_primal,
-    derivative_gate, ledger_availability, ledger_certificates, pass_records_equations,
+    Slot, absent_evidence, after_completed, attach_evidence, certified,
+    certified_sequential_primal, derivative_gate, ledger_availability, ledger_certificates,
     register_equation,
 )
-from scnsim.numerics.native_sparse import checked_native, sparse_certificates
 from tests import test_certificate_transport as pinned
 from tests.jax_runtime import initialize_jax_through_scnsim
 
@@ -61,6 +61,11 @@ def run(function, *operands, x64=True):
     """Compile ``function`` and run it once in its precision scope."""
     with jax.enable_x64(x64):
         return jax.jit(function)(*operands)
+
+
+def values_of(function, *operands):
+    """What ``function`` returns, computed in a certified frame: its equations need one."""
+    return run(certified(function), *operands)[1]
 
 
 def bits(array) -> tuple:
@@ -144,8 +149,6 @@ class FailClosedTests(unittest.TestCase):
         with jax.enable_x64(True), self.assertRaises(CertificateTransportError) as refused:
             certified(function)(*operands)
         self.assertIn(names, str(refused.exception))
-        # The refusal ends the pass; the current transport records again.
-        self.assertFalse(pass_records_equations())
 
     def test_equation_inside_a_primitive_without_a_rule_is_refused(self):
         def inside_checkpoint(values, rhs):
@@ -170,7 +173,31 @@ class FailClosedTests(unittest.TestCase):
             return pinned.direct(values, jax.checkpoint(lambda value: 2 * value)(rhs))
         evidence, solution = run(certified(beside_checkpoint), VALUES, RHS)
         self.assertEqual(len(ledger_certificates(evidence.ledger)), 1)
-        self.assertEqual(bits(solution), bits(run(beside_checkpoint, VALUES, RHS)))
+        self.assertEqual(bits(solution), bits(values_of(pinned.direct, VALUES, 2 * RHS)))
+
+
+class LoweringGuardTests(unittest.TestCase):
+    """An equation the pass did not record is not compiled."""
+
+    def assert_not_lowered(self, function, *operands):
+        with jax.enable_x64(True), self.assertRaises(CertificateTransportError) as refused:
+            jax.jit(function).lower(*operands)
+        self.assertIn('without being recorded by the certificate pass', str(refused.exception))
+
+    def test_equation_outside_any_certified_frame_is_not_lowered(self):
+        self.assert_not_lowered(pinned.direct, VALUES, RHS)
+
+    def test_equation_hidden_from_the_pass_is_not_lowered(self):
+        # A sequential map hides its body; one that was not certified before it
+        # was hidden reaches lowering unrecorded.
+        def hidden(values, rhs):
+            return jax.custom_batching.sequential_vmap(pinned.direct)(values, rhs)
+        self.assert_not_lowered(certified(hidden), VALUES, RHS)
+
+    def test_recorded_equation_is_lowered_alone_and_under_vmap(self):
+        with jax.enable_x64(True):
+            jax.jit(certified(pinned.direct)).lower(VALUES, RHS)
+            jax.jit(jax.vmap(certified(pinned.direct))).lower(LANE_VALUES, LANE_RHS)
 
 
 # ---------------------------------------------------------------------------
@@ -303,9 +330,6 @@ class SinglePrecisionTests(unittest.TestCase):
             self.assertEqual(
                 [np.asarray(leaf).dtype.name for leaf in jax.tree.leaves(slot)],
                 ['bool', 'bool', 'int32', 'float32', 'float32', 'float32', 'bool'])
-            # The static description of the slot names the same dtypes.
-            self.assertEqual([dtype for _, dtype in key.descriptors],
-                             ['int32', 'float32', 'float32', 'float32', 'bool'])
 
     def test_complex64_lanes_keep_float32_slots_present_or_absent(self):
         with jax.enable_x64(False):
@@ -372,11 +396,13 @@ class LedgerAsPytreeTests(unittest.TestCase):
         equation, = (key for key in evidence.ledger.keys if isinstance(key, EquationKey))
         fact, = (key for key in evidence.ledger.keys if isinstance(key, AvailabilityKey))
         self.assertEqual(
-            (type(equation), equation.role, equation.stage, equation.derivative_order,
-             equation.dependency, equation.archived),
-            (EquationKey, 'primal', 3, 0, ('direct',), False))
-        self.assertEqual((type(fact), fact.dependency, fact.reason, fact.archived),
-                         (AvailabilityKey, FACT_DEPENDENCY, FACT_REASON, False))
+            (equation.site, equation.role, equation.stage, equation.derivative_order,
+             equation.dependency),
+            ((0,), 'primal', 3, 0, ('direct',)))
+        self.assertEqual((fact.site, fact.dependency, fact.reason),
+                         ((0,), FACT_DEPENDENCY, FACT_REASON))
+        # The ledger holds its entries in program order: the solve, then the fact on its solution.
+        self.assertEqual(evidence.ledger.keys, (equation, fact))
 
 
 # ---------------------------------------------------------------------------
@@ -386,36 +412,60 @@ class RowProjectionTests(unittest.TestCase):
     BASIS = dict(basis_kind='parameter', basis_indices=(4, 1, 3, 0, 2), work_index=6,
                  frequency_source_index=9)
 
-    def test_basis_labels_reach_every_row_as_they_do_today(self):
-        with jax.enable_x64(True):
-            error, _ = jax.jit(jax.vmap(checked_native(pinned.direct)))(LANE_VALUES, LANE_RHS)
-            evidence, _ = jax.jit(jax.vmap(certified(pinned.direct)))(LANE_VALUES, LANE_RHS)
-        today, = sparse_certificates(error, **self.BASIS)
-        row, = ledger_certificates(evidence.ledger, **self.BASIS)
-        self.assertEqual(type(row), type(today))
+    def lanes(self):
+        return run(jax.vmap(certified(pinned.direct)), LANE_VALUES, LANE_RHS)[0]
+
+    def test_basis_labels_reach_every_row(self):
+        row, = ledger_certificates(self.lanes().ledger, **self.BASIS)
         self.assertEqual(
             (row.basis_kind, row.basis_indices, row.work_index, row.frequency_source_index),
-            (today.basis_kind, today.basis_indices, today.work_index, today.frequency_source_index))
-        self.assertEqual(row.basis_indices, (4, 1, 3, 0, 2))
-        self.assertEqual(row_bits(row), row_bits(today))
+            ('parameter', (4, 1, 3, 0, 2), 6, 9))
+        unlabelled, = ledger_certificates(self.lanes().ledger)
+        self.assertEqual(row_bits(row), row_bits(unlabelled))
 
-    def test_basis_that_does_not_fit_the_rows_is_refused_as_today(self):
-        with jax.enable_x64(True):
-            error, _ = jax.jit(jax.vmap(checked_native(pinned.direct)))(LANE_VALUES, LANE_RHS)
-            evidence, _ = jax.jit(jax.vmap(certified(pinned.direct)))(LANE_VALUES, LANE_RHS)
-        for options in (dict(basis_kind='lane', basis_indices=(0, 1, 2, 3, 4)),
-                        dict(basis_indices=(0, 1, 2, 3, 4)),
-                        dict(basis_kind='parameter', basis_indices=(0, 1))):
+    def test_basis_that_does_not_fit_the_rows_is_refused(self):
+        for options, message in (
+                (dict(basis_kind='lane', basis_indices=(0, 1, 2, 3, 4)),
+                 'certificate basis kind must identify parameter, output row, direction or functional'),
+                (dict(basis_indices=(0, 1, 2, 3, 4)), 'certificate basis indices require their kind'),
+                (dict(basis_kind='parameter', basis_indices=(0, 1)),
+                 'mapped certificate leading axis disagrees with actual derivative basis')):
             with self.subTest(options=options):
-                with self.assertRaises(ValueError) as today:
-                    sparse_certificates(error, **options)
                 with self.assertRaises(ValueError) as refused:
-                    ledger_certificates(evidence.ledger, **options)
-                self.assertEqual(str(refused.exception), str(today.exception))
+                    ledger_certificates(self.lanes().ledger, **options)
+                self.assertEqual(str(refused.exception), message)
+
+
+class CompletedFrameTests(unittest.TestCase):
+    """A frame that continues from the packets of completed frames owns their rows."""
+
+    def test_rows_of_completed_frames_come_first_and_are_numbered_through(self):
+        first, _ = run(certified(pinned.reverse(pinned.squared_norm)), VALUES, RHS)
+        second, _ = run(certified(solve_with_fact), SINGULAR, RHS, np.bool_(False))
+        consumer, _ = run(certified(pinned.one_of_two_branches), np.bool_(True), VALUES, RHS)
+        joined = after_completed(consumer, (first, second))
+        frames = (first, second, consumer)
+        rows = [row for frame in frames for row in ledger_certificates(frame.ledger)]
+        facts = [fact for frame in frames for fact in ledger_availability(frame.ledger)]
+        joined_rows = ledger_certificates(joined.ledger)
+        joined_facts = ledger_availability(joined.ledger)
+        self.assertEqual([row.site for row in joined_rows], [(n,) for n in range(len(rows))])
+        self.assertEqual([fact.site for fact in joined_facts], [(0,)])
+        self.assertEqual([(row.role, row.stage, row.dependency) for row in joined_rows],
+                         [(row.role, row.stage, row.dependency) for row in rows])
+        self.assertEqual([row_bits(row) for row in joined_rows], [row_bits(row) for row in rows])
+        self.assertEqual([(fact.dependency, bits(fact.available), bits(fact.present))
+                          for fact in joined_facts],
+                         [(fact.dependency, bits(fact.available), bits(fact.present))
+                          for fact in facts])
+        self.assertIs(joined.foreign, consumer.foreign)
+        # The second frame's equation failed and its fact does not hold.
+        self.assertTrue(bool(joined.ledger.any_failed()))
+        self.assertEqual(after_completed(consumer, ()).ledger.keys, consumer.ledger.keys)
 
 
 # ---------------------------------------------------------------------------
-# Beside the current transport.
+# Checks SCNSim does not own, and frames inside frames.
 # ---------------------------------------------------------------------------
 class ForeignCheckTests(unittest.TestCase):
     def test_equation_failure_is_not_returned_as_a_foreign_check(self):
@@ -467,40 +517,20 @@ class ForeignCheckTests(unittest.TestCase):
                 self.assertEqual(np.asarray(row.status).tolist(), 0)
 
 
-class CurrentTransportTests(unittest.TestCase):
-    """The current transport keeps recording its own frames while both exist."""
-
-    def assert_current_rows(self, function, *operands):
-        """``function`` returns today's rows whether or not a certified frame is inside it."""
-        with jax.enable_x64(True):
-            error, _ = jax.jit(checked_native(function))(*operands)
-        rows = sparse_certificates(error)
-        self.assertEqual([(row.role, row.stage, row.dependency, np.asarray(row.status).tolist())
-                          for row in rows], [('primal', 3, ('direct',), 3)])
-        return rows
-
-    def test_current_frame_records_after_a_certified_frame_was_built(self):
-        run(certified(pinned.direct), SINGULAR, RHS)
-        self.assertFalse(pass_records_equations())
-        self.assert_current_rows(pinned.direct, SINGULAR, RHS)
-
-    def test_current_frame_around_a_certified_frame_records_its_equation(self):
+class NestedFrameTests(unittest.TestCase):
+    def test_frame_around_a_certified_frame_records_its_equations_again(self):
+        # The product's ordered chunks are certified frames around the
+        # certified frame of each lane; both hold the lane's rows.
         def around(values, rhs):
-            evidence, solution = certified(pinned.direct)(values, rhs)
-            return solution
-        inside, = self.assert_current_rows(around, SINGULAR, RHS)
-        alone, = self.assert_current_rows(pinned.direct, SINGULAR, RHS)
-        self.assertEqual(row_bits(inside), row_bits(alone))
-
-    def test_certified_frame_around_a_current_frame_records_its_equation(self):
-        def around(values, rhs):
-            error, solution = checked_native(pinned.direct)(values, rhs)
-            return solution
-        evidence, _ = run(certified(around), SINGULAR, RHS)
-        row, = ledger_certificates(evidence.ledger)
-        alone, = self.assert_current_rows(pinned.direct, SINGULAR, RHS)
-        self.assertEqual(row_bits(row), row_bits(alone))
-        self.assertIsNone(evidence.foreign.get())
+            inner, solution = certified(pinned.direct)(values, rhs)
+            return inner, solution
+        outer, (inner, _) = run(certified(around), SINGULAR, RHS)
+        alone, _ = run(certified(pinned.direct), SINGULAR, RHS)
+        for evidence in (outer, inner):
+            row, = ledger_certificates(evidence.ledger)
+            self.assertEqual(row_bits(row), row_bits(ledger_certificates(alone.ledger)[0]))
+            self.assertEqual(row.site, (0,))
+        self.assertIsNone(outer.foreign.get())
 
 
 # ---------------------------------------------------------------------------
@@ -530,7 +560,7 @@ class IdentityPrimitiveTests(unittest.TestCase):
                 self.assertEqual((fact.dependency, fact.reason), (FACT_DEPENDENCY, FACT_REASON))
                 self.assertEqual((np.asarray(fact.present).tolist(), np.asarray(fact.available).tolist()),
                                  (True, available))
-                self.assertEqual(bits(solution), bits(run(pinned.direct, VALUES, RHS)))
+                self.assertEqual(bits(solution), bits(values_of(pinned.direct, VALUES, RHS)))
                 # An unavailable derivative is a failure of the frame; the equation solved.
                 self.assertEqual(bool(evidence.ledger.any_failed()), not available)
 
@@ -538,7 +568,7 @@ class IdentityPrimitiveTests(unittest.TestCase):
         body = certified_sequential_primal(pinned.while_trips)
         plan = pinned.padded((pinned.RUN, pinned.ZERO_RHS))
         with jax.enable_x64(True):
-            expected = jax.jit(pinned.while_trips)(VALUES, RHS, plan, np.int32(2))
+            expected = values_of(pinned.while_trips, VALUES, RHS, plan, np.int32(2))
             for label, call in (('eager', body), ('jit', jax.jit(body))):
                 with self.subTest(call=label):
                     count, solution = call(VALUES, RHS, plan, np.int32(2))
@@ -564,8 +594,24 @@ class IdentityPrimitiveTests(unittest.TestCase):
                 evidence, _ = run(certified(lambda *operands, used=used: body(*operands)[used]),
                                   VALUES, RHS, plan, np.int32(2))
                 row, = ledger_certificates(evidence.ledger)
-                self.assertEqual((row.dependency, np.asarray(row.status).tolist()), (('loop',), 3))
-                self.assertTrue(evidence.ledger.keys[0].archived)
+                self.assertEqual((row.site, row.dependency, np.asarray(row.status).tolist()),
+                                 ((0,), ('loop',), 3))
+
+    def test_fact_of_a_sequentially_mapped_body_reaches_the_frame_with_its_lanes(self):
+        # No product path states a fact inside a mapped body today; the
+        # transport carries one as it carries the body's rows.
+        body = certified_sequential_primal(solve_with_fact)
+        evidence, _ = run(certified(jax.vmap(body)), np.stack([VALUES] * 3), np.stack([RHS] * 3),
+                          np.array([True, False, True]))
+        fact, = ledger_availability(evidence.ledger)
+        self.assertEqual((fact.site, fact.dependency, fact.reason),
+                         ((0,), FACT_DEPENDENCY, FACT_REASON))
+        self.assertEqual(np.asarray(fact.present).tolist(), [True] * 3)
+        self.assertEqual(np.asarray(fact.available).tolist(), [True, False, True])
+        row, = ledger_certificates(evidence.ledger)
+        self.assertEqual((row.site, row.dependency, np.asarray(row.present).tolist()),
+                         ((0,), ('direct',), [True] * 3))
+        self.assertTrue(bool(evidence.ledger.any_failed()))
 
 
 class RegistrationTests(unittest.TestCase):

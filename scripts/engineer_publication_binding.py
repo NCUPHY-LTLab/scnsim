@@ -21,9 +21,9 @@ from pathlib import Path
 from typing import Mapping
 
 
-TRANSITION_ID = "scnsim.issue68.linear_modes_sweep.0d0cf32.20261210"
-PRIOR_PUBLISHED_GIT_COMMIT = "0d0cf32bf4e99418ec3c2e8f27938f8d61dc56e4"
-TRANSITION_FILE = Path(__file__).with_name("engineer_publication_transitions_issue68_linear_modes_sweep_0d0cf32_20261210.json")
+TRANSITION_ID = "scnsim.issue48.switch_to_pass.a9ab4c4.20261210"
+PRIOR_PUBLISHED_GIT_COMMIT = "a9ab4c4718cc2ae2fdf92ea6fa50332bd588e8d6"
+TRANSITION_FILE = Path(__file__).with_name("engineer_publication_transitions_issue48_switch_to_pass_a9ab4c4_20261210.json")
 _TRANSITION_NAMES = {
     f"chapter-{chapter:02d}-artifacts.json" for chapter in range(1, 9)
 }

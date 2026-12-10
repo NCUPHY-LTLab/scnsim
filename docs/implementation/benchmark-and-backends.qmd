@@ -262,11 +262,10 @@ a fresh abstract linearization with matching array shapes is insufficient.
 The summary records the requested checked Sensitivity kind separately from
 explicit raw transformations. Each Sensitivity expression leaf retains its own
 View rather than inheriting one imposed warmup View.
-Mapped scalar root primals carry their checked Error and actual packet through
-the finite sequential boundary. The owned archive bridge preserves equation
-site, role/order, occurrence dependency and mapped-lane presence/code payloads;
-scalar first-failure control does not erase those lane facts. Raw use leaves
-that debug bridge inert; a high-level checked call owns certificate projection
+Mapped scalar root primals are certified before the sequential map hides them;
+their certificate rows travel with the actual packet to the enclosing checked
+frame, with each lane's presence and values. Raw use outside a checked frame
+gets the packet alone; a high-level checked call owns certificate projection
 and typed failure. This is not universal certification of arbitrary caller AD.
 Native AD uses the transformable callable rather than differentiating an AOT
 executable. Static programs and prepared handles follow bounded Run-local
@@ -368,7 +367,11 @@ process resource default; an integer configures `PJRT_NPROC` before JAX CPU
 initialization. Identical known declarations are idempotent. Changing a known
 initialized configuration raises an actionable Kernel-restart error. The
 implementation records externally initialized JAX honestly and cannot infer an
-unobserved pool size. It does not alter process affinity, global JAX platform or
+unobserved pool size. Whether JAX is initialized is asked through JAX's internal
+`backends_are_initialized`, because JAX has no public query that leaves its
+backends alone; a JAX release without it falls back to SCNSim's own record of
+the initialization it observed, which does not see initialization by other
+code. It does not alter process affinity, global JAX platform or
 global x64 configuration. Per-call precision uses scoped dtype configuration.
 JAX initialization itself stays lazy. Resource profiles use separate observer
 Python interpreters; within each interpreter, normal operations run sequentially
