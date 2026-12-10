@@ -15,7 +15,10 @@ state:
 - the text of a foreign check's message;
 - which reader raises what, where the current transport decides by an
   accident of JAX's internals;
-- no product module beside the transport and the interface reads the object.
+- no product module beside the transport and the interface reads the object;
+- the call sites state availability facts and map Newton bodies only through
+  the forms of ``certificate_forms.py``, and those forms record what the
+  transport recorded at the call sites before.
 
 The fixture system and its functions are those of
 ``test_certificate_transport.py``. The evidence object is opaque here too: it
@@ -41,11 +44,11 @@ from scnsim import (
     CircuitPlan, CircuitRun, ExecutionPolicy, JVP, VJP, OutputCoordinate, ParameterDefinitions,
     ParameterSpec, ResponseElementSpec, SensitivitySpec, components, units as u,
 )
-from scnsim.numerics import frame_evidence
+from scnsim.numerics import certificate_forms, frame_evidence
 from scnsim.numerics.frame_evidence import FrameKind
 from scnsim.numerics.native_program import _compile_chunk
 from scnsim.numerics.native_sparse import (
-    archive_completed_primal_errors, checked_native, checked_sequential_primal,
+    archive_completed_primal_errors, checked_native, checked_sequential_primal, derivative_available,
 )
 from tests import test_certificate_transport as pinned
 from tests.jax_runtime import initialize_jax_through_scnsim
@@ -728,6 +731,156 @@ class EvidenceReaderTests(unittest.TestCase):
                     found.extend((name, node.lineno, alias.name) for alias in node.names
                                  if alias.name in TRANSPORT_CLASSES)
         self.assertEqual(found, [])
+
+
+# ---------------------------------------------------------------------------
+# The forms through which call sites hand a fact to the checked frame.
+# ---------------------------------------------------------------------------
+# The module that implements the forms, and the transport behind it today.
+FORMS = 'numerics/certificate_forms.py'
+TRANSPORT = 'numerics/native_sparse.py'
+# The transport's own ways to state a fact and to map a body; Issue 48 replaces them.
+TRANSPORT_FORMS = {'derivative_available', 'checked_sequential_primal'}
+GATE_DEPENDENCY = ('gate',)
+GATE_REASON = 'the derivative at a non-positive scale is unavailable'
+
+
+def transport_names(tree) -> set[str]:
+    """The names a module imports, calls, or reads from the transport module.
+
+    A local variable or a packet field of the same name is not a call: an
+    attribute counts only on a name bound to the transport module.
+    """
+    modules = {alias.asname or alias.name for node in ast.walk(tree)
+               if isinstance(node, (ast.Import, ast.ImportFrom)) for alias in node.names
+               if alias.name.rpartition('.')[2] == 'native_sparse'}
+    used = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
+            used.add(node.func.id)
+        elif (isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name)
+              and node.value.id in modules):
+            used.add(node.attr)
+        elif isinstance(node, ast.ImportFrom):
+            used.update(alias.name for alias in node.names)
+    return used
+
+
+def calls_of(tree, name) -> list[ast.Call]:
+    return [node for node in ast.walk(tree) if isinstance(node, ast.Call)
+            and getattr(node.func, 'id', getattr(node.func, 'attr', None)) == name]
+
+
+def scaled_solve(state_availability):
+    """The fixture solve scaled by ``scale``, whose derivative rule states one fact.
+
+    ``state_availability(scale, available)`` states the fact and returns the
+    scale that the rule's tangent equation then uses.
+    """
+    @jax.custom_jvp
+    def scaled(scale):
+        return pinned.solve(scale * VALUES, RHS, dependency=GATE_DEPENDENCY).value
+
+    @scaled.defjvp
+    def scaled_direction(primals, tangents):
+        scale, = primals
+        scale_dot, = tangents
+        solution = scaled(scale)
+        scale = state_availability(scale, scale > 0)
+        # (scale A) x = b, so the tangent solves (scale A) dx = -scale_dot b / scale.
+        tangent = pinned.solve(scale * VALUES, -scale_dot * RHS / scale,
+                               role='tangent', derivative_order=1, dependency=GATE_DEPENDENCY)
+        return solution, tangent.value
+
+    return scaled
+
+
+def with_gate(scale, available):
+    return certificate_forms.derivative_gate(scale, available, dependency=GATE_DEPENDENCY,
+                                             reason=GATE_REASON)
+
+
+def with_transport(scale, available):
+    """How the call sites stated the fact before they used the gate."""
+    derivative_available(available, dependency=GATE_DEPENDENCY, reason=GATE_REASON)
+    return scale
+
+
+def recorded(evidence, values) -> tuple:
+    """Facts and rows with ``site``, all their arrays, and the returned values, as bits."""
+    return ([(fact.site, fact.dependency, fact.reason, bits(fact.available), bits(fact.present))
+             for fact in frame_evidence.availability(evidence)],
+            [(row.site, pinned.name_of(row), row_bits(row))
+             for row in frame_evidence.certificates(evidence)],
+            [bits(value) for value in jax.tree.leaves(values)])
+
+
+class CallSiteFormTests(unittest.TestCase):
+    """Call sites use the forms; the forms record what the transport recorded at those sites."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.trees = {name: ast.parse(source) for name, source in product_sources().items()}
+
+    def test_only_the_forms_call_the_transport_for_facts_and_mapped_bodies(self):
+        naming = {name for name, tree in self.trees.items()
+                  if name != TRANSPORT and transport_names(tree) & TRANSPORT_FORMS}
+        self.assertEqual(naming, {FORMS})
+        # The scan would pass on any source if it could not see such a call.
+        self.assertLessEqual(TRANSPORT_FORMS, transport_names(self.trees[FORMS]))
+
+    def test_every_gate_returns_the_value_its_rule_goes_on_with(self):
+        sites = {}
+        for name, tree in self.trees.items():
+            calls = calls_of(tree, 'derivative_gate')
+            if name == FORMS or not calls:
+                continue
+            # A gate whose result is dropped would leave its fact off the data path.
+            dropped = {id(node.value) for node in ast.walk(tree) if isinstance(node, ast.Expr)}
+            self.assertEqual([call.lineno for call in calls if id(call) in dropped], [], name)
+            sites[name] = len(calls)
+        self.assertEqual(sites, {'numerics/native_root.py': 3, 'numerics/native_transfer.py': 2,
+                                 'numerics/native_coupling.py': 1})
+
+    def test_newton_bodies_are_mapped_through_the_form(self):
+        sites = {name: len(calls_of(tree, 'sequential_primal')) for name, tree in self.trees.items()
+                 if name != FORMS and calls_of(tree, 'sequential_primal')}
+        self.assertEqual(sites, {'numerics/native_root.py': 1, 'numerics/native_transfer.py': 1})
+
+    def test_gate_records_the_fact_and_rows_the_transport_recorded(self):
+        # ``site`` is compared too: the gate moves no equation of the frame.
+        for scale, available in ((2.0, True), (-2.0, False)):
+            with self.subTest(available=available):
+                results = []
+                for state in (with_gate, with_transport):
+                    def forward(variable, state=state):
+                        return jax.jvp(scaled_solve(state), (variable,), (1.0,))
+                    with jax.enable_x64(True):
+                        evidence, values = jax.jit(checked_native(forward))(np.float64(scale))
+                    results.append(recorded(evidence, values))
+                self.assertEqual(results[0], results[1])
+                facts, rows, _ = results[0]
+                self.assertEqual([fact[1:3] for fact in facts], [(GATE_DEPENDENCY, GATE_REASON)])
+                self.assertEqual(np.asarray(frame_evidence.availability(evidence)[0].available)
+                                 .tolist(), available)
+                self.assertEqual([row[1].role for row in rows], ['primal', 'tangent'])
+
+    def test_mapped_body_records_the_rows_the_transport_recorded_with_their_lane_axis(self):
+        plans = ((RUN, RUN), (), (RUN, SINGULAR_MATRIX, RUN))
+        operands = (np.stack([VALUES] * len(plans)), np.stack([RHS] * len(plans)),
+                    np.stack([pinned.padded(plan) for plan in plans]),
+                    np.array([len(plan) for plan in plans], dtype=np.int32))
+        results = []
+        for mapped in (certificate_forms.sequential_primal, checked_sequential_primal):
+            with jax.enable_x64(True):
+                evidence, values = jax.jit(checked_native(jax.vmap(mapped(pinned.while_trips))))(
+                    *operands)
+            results.append(recorded(evidence, values))
+        self.assertEqual(results[0], results[1])
+        _, rows, _ = results[0]
+        self.assertEqual([row[1] for row in rows], [RowName('primal', 3, 0, ('loop',))])
+        self.assertEqual(np.asarray(frame_evidence.certificates(evidence)[0].present).tolist(),
+                         [True, False, True])
 
 
 if __name__ == '__main__':
