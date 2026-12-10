@@ -178,4 +178,4 @@ This page records the declared API; it does not construct this class or execute 
 - `scripts/generate_agent_catalogue.py` — SHA-256 `efa13ef32ced0e59aa986df08af076d810f6244ae4e8e0f26be1c800a18021b0`
 - `src/scnsim/__init__.py` — SHA-256 `a104c20953147f1fae156bebbd6a8ddf00424099db83765846a4d9a569bc6698`
 - `src/scnsim/results/matrix.py` — SHA-256 `a606fcbc7ac19636e5fff714162f5787441e4ab8670054947129a70e0030d290`
-- `src/scnsim/results/memory_analysis.py` — SHA-256 `f8d2198f66ec38f571587389d0d7a5917d71495a6ef4c04d5bd19af28402b5f4`
+- `src/scnsim/results/memory_analysis.py` — SHA-256 `d7f4cce8716b64476defd28fe276916329508ba588e72d6727f308b46273e14c`
