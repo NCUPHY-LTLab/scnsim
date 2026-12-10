@@ -77,7 +77,7 @@ $$
 
 {{< include ../../_generated/canonical-code/docs/guides/roots-and-branch-selection.qmd/block-001.qmd >}}
 
-倍率是明確請求選擇，不是預設值；相對無搜尋 Spec，它產生新請求身分。請讀 `result.status`、`result.failure`、`result.context`、`result.discretization`、`result.benchmark`。`result.succeeded` 時，`result.frequency` 是 Hz 投影，`result.zero` 是複數角頻率。具型別數值失敗保持可見，非預期傳輸／原生錯誤向外傳播。返回的 Memory Result 已獨立於 Run，關閉後仍可讀，不需已存嘗試或 `resolve`。
+倍率是明確請求選擇，不是預設值；相對無搜尋 Spec，它產生新請求身分。若指定點沒有通過認證的零點，呼叫會丟出具型別的錯誤，附帶它的 `kind`、`stage` 與證據；Memory 與 Workspace 相同，只有 sweep 會把失敗的點保留為資料。返回的 Result 一定成功：`result.frequency` 是 Hz 投影，`result.zero` 是複數角頻率，`result.evidence` 是零點的憑證紀錄。`result.context`、`result.discretization`、`result.benchmark` 描述這次呼叫。非預期傳輸／原生錯誤向外傳播。返回的 Memory Result 已獨立於 Run，關閉後仍可讀，不需已存嘗試或 `resolve`。
 
 ## 追蹤分支並局部微分
 

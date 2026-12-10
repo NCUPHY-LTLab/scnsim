@@ -389,10 +389,10 @@ unsupported operation combinations raise the existing validation family before
 execution.
 
 Expected numerical non-success is retained at its exact sweep point while
-other points may complete. If shared preparation encounters an expected
-baseline-root numerical failure, that failure is retained at every dependent
-sweep point; sharing the preparation does not reclassify it as a process or
-protocol failure. Optimization retains its existing stricter boundary: failure
+other points may complete. An expected numerical failure of the shared
+baseline root, on which every point depends, raises its typed error and the
+sweep returns no points, in Memory as in a Workspace; it is not reclassified
+as a process or protocol failure. Optimization has the same boundary: failure
 while evaluating its mandatory baseline fails the whole optimization request.
 A malformed protocol, process failure, corrupt batch, receipt or artifact
 mismatch, stale request, or integrity violation aborts or rejects the whole

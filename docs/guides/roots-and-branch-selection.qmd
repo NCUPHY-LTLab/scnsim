@@ -172,12 +172,15 @@ def evaluate_notch(*, plan, view_pipeline, input_coordinate,
 ```
 
 The factor is an explicit request choice, not a default. It creates a new request
-identity relative to a no-search Spec. Read `result.status`, `result.failure`,
-`result.context`, `result.discretization` and `result.benchmark`; when
-`result.succeeded`, `result.frequency` is the Hz projection and `result.zero`
-is complex angular frequency. Typed numerical failure remains visible;
-unexpected transport/native errors propagate. The returned memory Result is
-detached and remains readable after close without a saved attempt or `resolve`.
+identity relative to a no-search Spec. If the requested point has no certified
+zero, the call raises its typed error, with its `kind`, `stage` and evidence, in
+Memory as in a Workspace; only a sweep keeps a failed point as data. A returned
+Result succeeded: `result.frequency` is the Hz projection, `result.zero` is
+complex angular frequency, and `result.evidence` holds the zero's certificate
+record. `result.context`, `result.discretization` and `result.benchmark`
+describe the call. Unexpected transport/native errors propagate. The returned
+memory Result is detached and remains readable after close without a saved
+attempt or `resolve`.
 
 ## Track a branch and differentiate locally
 
