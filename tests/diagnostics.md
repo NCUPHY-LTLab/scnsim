@@ -79,6 +79,7 @@ The analyses do not look inside the evidence a compiled program returns, whichev
 | Message of a foreign check | The raised text is the text of the check with the values it was given. A check inside a sequentially mapped body with several lanes lists the values of every lane. |
 | Equation failure and foreign check together | The reader of a result always raises the foreign check. A reader that takes evidence straight from a call follows the failure that came first, so an earlier equation failure hides the check. The certificate ledger keeps foreign checks apart, which ends this difference. |
 | Who reads the evidence | A scan of the package sources finds the inside of the evidence read in two modules only: the one that returns certificates and the one that holds these operations. |
+| Facts handed over without an equation | A derivative rule states whether a derivative is available through a gate that returns the value the rule goes on with, and a sequentially mapped Newton body hands over its rows through one wrapping function. Both record the same facts and rows, with the same labels and the same `site`, as the mechanism they replace. A scan finds the six gates and the two mapped bodies, finds every gate's value used, and finds the mechanism behind them called only from the module that holds the two forms. |
 
 Source: [`test_frame_evidence.py`](test_frame_evidence.py).
 

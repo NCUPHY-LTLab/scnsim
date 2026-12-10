@@ -368,7 +368,7 @@ def compile_native_root(declaration, state_function, *, precision, node_count,
     from .sparse_solve import SparseEquation
     from .native_sparse import checked_dense_solve
     from .determinant_ad import determinant
-    from .native_sparse import derivative_available
+    from .certificate_forms import derivative_gate
 
     dependency = availability_dependency
 
@@ -388,10 +388,10 @@ def compile_native_root(declaration, state_function, *, precision, node_count,
             return jnp.zeros_like(value)
         return np.zeros(value.shape, dtype=jax.dtypes.float0)
 
-    # Carry the functionalized scalar Error through opaque sequential mapping
-    # and reintroduce its owned checks outside; retain the implicit AD rule.
-    from .native_sparse import checked_sequential_primal
-    primal = checked_sequential_primal(primal)
+    # Carry the scalar body's evidence through opaque sequential mapping to
+    # the enclosing checked frame; retain the implicit AD rule.
+    from .certificate_forms import sequential_primal
+    primal = sequential_primal(primal)
 
     @jax.custom_jvp
     def root(candidate, seed):
@@ -405,9 +405,9 @@ def compile_native_root(declaration, state_function, *, precision, node_count,
                          (candidate,), (candidate_dot,))
         _, denominator = jax.jvp(lambda value: physical_equation(candidate, value),
                                  (omega,), (jnp.ones_like(omega),))
-        derivative_available(packet.status == 0, dependency=dependency,
+        denominator = derivative_gate(denominator, packet.status == 0, dependency=dependency,
             reason='root implicit derivative requires original closed root')
-        derivative_available(denominator != 0, dependency=dependency,
+        denominator = derivative_gate(denominator, denominator != 0, dependency=dependency,
             reason='root_slope_unresolved: slope_certificate implicit denominator is zero')
         solution = checked_dense_solve(implicit_equation, denominator.reshape((1, 1)),
             (-rhs).reshape((1,)), stage=13, role='tangent', derivative_order=1, dependency=dependency)
@@ -471,7 +471,7 @@ def compile_native_null_vector(width, *, dependency=()):
     import numpy as np
     import jax
     import jax.numpy as jnp
-    from .native_sparse import derivative_available
+    from .certificate_forms import derivative_gate
     from ..compilation.program import SparsePattern
     from .sparse_solve import SparseEquation
     from .native_sparse import checked_dense_solve
@@ -489,7 +489,7 @@ def compile_native_null_vector(width, *, dependency=()):
         matrix_dot, _, _ = tangents
         v = vector(matrix, primal_vector, primal_left)
         magnitude = jnp.abs(v)
-        derivative_available(jnp.count_nonzero(magnitude == jnp.max(magnitude)) == 1,
+        v = derivative_gate(v, jnp.count_nonzero(magnitude == jnp.max(magnitude)) == 1,
             dependency=tuple(dependency),
             reason='root_slope_unresolved: slope_certificate null-vector phase chart is unavailable')
         pivot = jnp.argmax(magnitude)
