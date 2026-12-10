@@ -788,8 +788,10 @@ class LinearModesSpec:
 
     Solves ``K v = ω² C v`` with ``C`` the compiled nodal capacitance and ``K``
     the nodal inverse inductance, both relative to ground. Only the original
-    View, one ParameterSet, and a Plan without resistors or transmission lines
-    are accepted; nothing is swept, differentiated or optimized.
+    View and a Plan without resistors or transmission lines are accepted. A
+    ParameterSpace sweeps the modes point by point: each point is the result
+    of the single call at its ParameterSet, and a failed point stays in the
+    sweep as data. Nothing is differentiated or optimized.
     """
 
     def _canonical_record(self) -> Mapping[str, object]:
