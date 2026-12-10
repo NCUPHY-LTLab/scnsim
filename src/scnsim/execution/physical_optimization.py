@@ -37,7 +37,7 @@ def _candidate_error(error):
     return error
 
 
-def _native_root_branch(program, inputs, start_index, *, backend, owner, stage_id, compact_evidence=False):
+def _native_root_branch(program, inputs, start_index, *, backend, owner, stage_id):
     """Evaluate one declared branch through its exact native provider."""
     from contextlib import nullcontext
     from ..numerics.evidence import require_native_candidate
@@ -65,8 +65,7 @@ def _native_root_branch(program, inputs, start_index, *, backend, owner, stage_i
         require_native_candidate(candidate)
         from .physical_analysis import execute_native_branch_packet
         result,packet,error = execute_native_branch_packet(native,candidate,start_index,seed,
-            backend=backend,program_owner=owner,operation_resources=backend.operation_resources,
-            compact_evidence=compact_evidence)
+            backend=backend,program_owner=owner,operation_resources=backend.operation_resources)
         return result,packet,error
 
 
@@ -273,7 +272,7 @@ def run_physical_optimization(*, plan_document, request, effective_point, precis
                 inputs = program.inputs(point, branch_starts_rad_s=corrected)
                 result,packet,checked_error = _native_root_branch(
                     program, inputs, index, backend=backend, owner=owner,
-                    stage_id=stage_id, compact_evidence=publication_mode == 'memory',
+                    stage_id=stage_id,
                 )
                 if result.failure is None:
                     endpoint_frames[index] = (packet,checked_error)
@@ -286,8 +285,7 @@ def run_physical_optimization(*, plan_document, request, effective_point, precis
                         actual,packet,checked_error = _native_root_branch(
                             program, program.inputs(job.point,branch_starts_rad_s=[
                                 job.omega if i == index else omega for i,omega in enumerate(corrected)]),
-                            index,backend=backend,owner=owner,stage_id=stage_id,
-                            compact_evidence=publication_mode == 'memory')
+                            index,backend=backend,owner=owner,stage_id=stage_id)
                         if actual.failure is None and point_identity(job.point) == point_identity(point):
                             endpoint_frames[index] = (packet,checked_error)
                         results.append(actual)
@@ -322,7 +320,7 @@ def run_physical_optimization(*, plan_document, request, effective_point, precis
             inputs = program.inputs(point, branch_starts_rad_s=starts)
             options = {'active_keys': tuple(parameter_key(row['parameter']) for row in variables)} if gradient else {'prepared': prepared}
             completed = None
-            def native_ad_runner(native, arguments, loss, *, active_keys, compact_evidence=False, completed_branches=None, completed_branch_errors=None):
+            def native_ad_runner(native, arguments, loss, *, active_keys, completed_branches=None, completed_branch_errors=None):
                 from .native_ad import objective_value_and_gradient
                 return objective_value_and_gradient(
                     native, arguments, loss,
@@ -330,7 +328,7 @@ def run_physical_optimization(*, plan_document, request, effective_point, precis
                     active_keys=active_keys,
                     backend=backend, program_owner=owner,
                     execution_policy=execution_policy,
-                    frame_owner=frame_owner, compact_evidence=compact_evidence,
+                    frame_owner=frame_owner,
                     completed_branches=completed_branches,
                     completed_branch_errors=completed_branch_errors,
                 )
@@ -339,8 +337,7 @@ def run_physical_optimization(*, plan_document, request, effective_point, precis
                 if has_root_search:
                     from .physical_analysis import acquire_completed_root_frame
                     _,completed,_,searches = acquire_completed_root_frame(program.quantity_program,inputs,
-                        backend=backend,program_owner=owner,operation_resources=operation_resource,
-                        compact_evidence=publication_mode == 'memory',discover=anchor,
+                        backend=backend,program_owner=owner,operation_resources=operation_resource,discover=anchor,
                         affine_evidence=affine_evidence)
                     if anchor:
                         root_search_metadata = searches
@@ -352,15 +349,14 @@ def run_physical_optimization(*, plan_document, request, effective_point, precis
                             inputs, active_keys=options['active_keys'],
                             native_executor=backend.execute_native,
                             program_owner=owner, device=backend.device,
-                            native_ad_runner=native_ad_runner, compact_evidence=publication_mode == 'memory', completed=completed,
+                            native_ad_runner=native_ad_runner, completed=completed,
                             affine_evidence=affine_evidence,
                         )
                     else:
                         result = program.value(
                             inputs, prepared=prepared,
                             native_executor=backend.execute_native,
-                            program_owner=owner, device=backend.device,
-                            compact_evidence=publication_mode == 'memory', completed=completed,
+                            program_owner=owner, device=backend.device, completed=completed,
                             affine_evidence=affine_evidence,
                         )
             except SCNSimError as error:
@@ -380,14 +376,13 @@ def run_physical_optimization(*, plan_document, request, effective_point, precis
                         corrected_inputs, active_keys=options['active_keys'],
                         native_executor=backend.execute_native,
                         program_owner=owner, device=backend.device,
-                        native_ad_runner=native_ad_runner, compact_evidence=publication_mode == 'memory', completed=completed,
+                        native_ad_runner=native_ad_runner, completed=completed,
                         affine_evidence=affine_evidence,
                     )
                 else:
                     result = program.value(
                         corrected_inputs, native_executor=backend.execute_native,
-                        program_owner=owner, device=backend.device,
-                        compact_evidence=publication_mode == 'memory', completed=completed,
+                        program_owner=owner, device=backend.device, completed=completed,
                         affine_evidence=affine_evidence,
                     )
             # These are the established objective-resolution conditions, not

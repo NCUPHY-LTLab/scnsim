@@ -49,13 +49,6 @@ def select_declared_root(search, authored_hint, candidates, correct, *, catalogu
         return (real[0] <= frequency.real <= real[1]
                 and (imag is None or imag[0] <= frequency.imag <= imag[1]))
     records, accepted = [], []
-    def compact_facts(value):
-        if isinstance(value, dict):
-            return {key:compact_facts(item) for key,item in value.items()
-                    if key != 'selected_state'}
-        if isinstance(value, list):
-            return [compact_facts(item) for item in value]
-        return value
     for ordinal, omega in enumerate(candidates):
         if omega is None:
             records.append({'source_index': ordinal, 'defined': False})
@@ -73,9 +66,9 @@ def select_declared_root(search, authored_hint, candidates, correct, *, catalogu
             'failure': None if result.failure is None else {
                 'kind': result.failure.kind, 'stage': result.failure.stage,
                 'detail': result.failure.detail,
-                'evidence': compact_facts(record_document(result.failure.evidence_bytes)),
+                'evidence': record_document(result.failure.evidence_bytes),
             },
-            'evidence': compact_facts(record_document(result.evidence_bytes)),
+            'evidence': record_document(result.evidence_bytes),
         }, corrected_inside_region=False)
         if result.failure is not None:
             continue

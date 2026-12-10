@@ -87,10 +87,10 @@ def encode_physical_candidate_failure(*, parameters, objective_records, error,
     failure = getattr(error, 'failure', None)
     if failure is None:
         failure_record = {'kind': error.kind, 'stage': error.stage, 'detail': str(error),
-                          'evidence_bytes': json.loads(record_bytes(error.evidence))}
+                          'evidence': json.loads(record_bytes(error.evidence))}
     else:
         failure_record = {'kind': failure.kind, 'stage': failure.stage, 'detail': failure.detail,
-                          'evidence_bytes': json.loads(failure.evidence_bytes)}
+                          'evidence': json.loads(failure.evidence_bytes)}
     failure_record['phase'] = 'quantity_evaluation'
     if objective_ordinal is not None:
         failure_record['objective_ordinal'] = objective_ordinal

@@ -37,7 +37,7 @@ def _auxiliary_by_ordinal(rows):
 
 
 def execute_native_branch_packet(native, candidate, start_index, seed, *, backend,
-                                 program_owner, operation_resources=None, compact_evidence=False):
+                                 program_owner, operation_resources=None):
     from ..numerics import frame_evidence
     from ..numerics.native_sparse import checked_native
     from ..numerics.evidence import project_native_root
@@ -65,13 +65,13 @@ def execute_native_branch_packet(native, candidate, start_index, seed, *, backen
         )
     frame_evidence.raise_foreign(error, frame=frame_evidence.FrameKind.SCALAR)
     row = next(row for row in native.root_layout if row['start_index'] == start_index)
-    result = project_native_root(row['declaration'], packet, compact_evidence=compact_evidence)
+    result = project_native_root(row['declaration'], packet)
     return result, packet, error
 
 
 
 def acquire_native_root(program, native, candidate, row, seed, *, backend,
-                        program_owner, operation_resources=None, compact_evidence=False,
+                        program_owner, operation_resources=None,
                         discover=True):
     """Discover once at the initial point; later points use owned anchors."""
     from ..errors import RuntimePreparationError
@@ -84,8 +84,7 @@ def acquire_native_root(program, native, candidate, row, seed, *, backend,
     def correct(omega):
         result,packet,error = execute_native_branch_packet(
             native,candidate,row['start_index'],omega,backend=backend,
-            program_owner=program_owner,operation_resources=operation_resources,
-            compact_evidence=compact_evidence)
+            program_owner=program_owner,operation_resources=operation_resources)
         actual_errors[id(packet)] = error
         return result,packet
     actual_errors = {}
@@ -140,7 +139,7 @@ def acquire_native_root(program, native, candidate, row, seed, *, backend,
 
 
 def acquire_completed_root_frame(program, inputs, *, backend, program_owner,
-                                 operation_resources=None, compact_evidence=False,
+                                 operation_resources=None,
                                  discover=False, affine_evidence=None):
     """Acquire current-point packets/archives once for value and local AD.
 
@@ -166,7 +165,7 @@ def acquire_completed_root_frame(program, inputs, *, backend, program_owner,
             start = row['start_index']
             result,packet,error,facts = acquire_native_root(program,native,candidate,row,
                 inputs.branch_starts_rad_s[start],backend=backend,program_owner=program_owner,
-                operation_resources=operation_resources,compact_evidence=compact_evidence,
+                operation_resources=operation_resources,
                 discover=discover)
             results.append((start,result))
             if facts is not None:
@@ -414,6 +413,39 @@ class ChunkedResultSink:
                    "summary_json": {}}
 
 
+# Frequency-free leaves that a ParameterSpace cannot sweep. They have no
+# frequency work and no root; one whole-point frame evaluates them.
+_WHOLE_POINT_TYPES = frozenset(('static_capacitance', 'static_capacitance_element', 'linear_modes'))
+
+
+class _PointWorkScratch:
+    """Native frequency work and reusable records of one single-point call."""
+
+    def __init__(self):
+        self._work = {}
+        self._records = []
+
+    def stage_native_work(self, namespace, work_index, record):
+        if (namespace, work_index) in self._work:
+            raise RuntimeError('native frequency work was staged twice in one candidate')
+        self._work[namespace, work_index] = record
+
+    def native_work(self, namespace, work_index):
+        return self._work[namespace, work_index]
+
+    def release_native_work(self, namespace):
+        for key in tuple(self._work):
+            if key[0] == namespace:
+                del self._work[key]
+
+    def cache_sweep_point(self, record):
+        self._records.append(record)
+        return len(self._records) - 1
+
+    def sweep_point(self, reference):
+        return self._records[reference]
+
+
 def _numeric_bytes(value):
     """Count the array bytes that one held record carries."""
     if isinstance(value, np.ndarray):
@@ -502,7 +534,9 @@ def point_contexts(program, inputs):
         **{key:views[row['view_index']][key] for key in ('terminal_ids','probe_loads',
               'reference_coordinate_ids','reference_impedances_ohm','load_mask')},
         'discretization': metadata['discretization'],
-        'root_search_requests': metadata['root_search_requests'],
+        # Encoded as evidence (complex Hints as real/imag pairs) so that a
+        # Workspace can store the context of a searched root.
+        'root_search_requests': record_document(evidence_bytes(metadata['root_search_requests'])),
         **({key: observables[row['observable_index']][key] for key in ('row_coordinates', 'column_coordinates', 'zero_charge',
              'coordinate_order', 'original_coordinate_order', 'coordinate_transform_locator', 'finite_mesh')}
            if observables[row['observable_index']]['kind'].startswith('static_capacitance') else {}),
@@ -550,17 +584,18 @@ def project_primal_bodies(program, outcome, inputs, *, ephemeral=False):
             continue
         result = bodies[row['observable_index']]
         bodies[row['observable_index']] = with_coupling_branches(
-            result, coupling_branches(metadata, row, lambda branch: quantity_body_id(
-                bodies[branch['observable_index']])[0]))
+            result, coupling_branches(metadata, row, lambda branch: {'body_id': quantity_body_id(
+                bodies[branch['observable_index']])[0]}))
     return bodies
 
 
-def coupling_branches(metadata, row, body_id):
+def coupling_branches(metadata, row, locator):
     """Name the two branch-root bodies of one residue coupling, by role.
 
-    ``body_id(branch_row)`` returns the content identity of the stored body of
-    that branch's root. A stored coupling resolves its branches through these
-    rows; single points and sweep points name them the same way.
+    ``locator(branch_row)`` returns where that branch's root body is held: in
+    a Workspace ``{'body_id': ...}``, the content identity of the stored body;
+    in Memory ``{'observable_index': ...}``, the dependency that holds it.
+    Single points and sweep points name their branches the same way.
     """
     branches = []
     for role, spec in (('a', row['spec']['branch_a']), ('b', row['spec']['branch_b'])):
@@ -568,7 +603,7 @@ def coupling_branches(metadata, row, body_id):
                       and canonical_json_bytes(item['spec']) == canonical_json_bytes(spec)
                       and canonical_json_bytes(item['view']) == canonical_json_bytes(row['view']))
         branches.append({'role': role, 'binding': {'kind': spec['type'], 'spec': dict(spec), 'view': dict(row['view'])},
-                         'body_id': body_id(branch)})
+                         **locator(branch)})
     return branches
 
 
@@ -588,6 +623,11 @@ class PhysicalAnalysis:
         self.execution_policy = (ExecutionPolicy() if execution_policy is None
                                  else execution_policy)
         self.result_sink = result_sink
+        # Native frequency work of one point, and the records a repeated point
+        # reuses. A Sweep sink holds them; a single Workspace point keeps them
+        # here, since its records are published as task events instead.
+        self._work = (result_sink if result_sink is not None and result_sink.domain == 'sweep'
+                      else _PointWorkScratch())
         self.ephemeral = bool(getattr(result_sink, "in_memory_analysis", False))
         self.operation_resources = operation_resources
         self._native_slot_admission = None
@@ -722,10 +762,12 @@ class PhysicalAnalysis:
         key = self._dependency_key(row)
         result,packet,error,facts = acquire_native_root(program,native,candidate,row,seed,
             backend=self.backend,program_owner=self._program_owner,
-            operation_resources=self.operation_resources,compact_evidence=self.ephemeral,
+            operation_resources=self.operation_resources,
             discover=key not in self.anchors)
         if facts is not None:
-            self._root_search_metadata[key] = facts
+            # The same encoded facts as the root's evidence: complex values
+            # become real/imag pairs, so a Workspace can store the context.
+            self._root_search_metadata[key] = record_document(evidence_bytes(facts))
         return result,packet,error
 
     @staticmethod
@@ -748,179 +790,29 @@ class PhysicalAnalysis:
             'affine_evidence': observation.rows,
         }))
 
-    def evaluate(self, point, identity, *, baseline=False):
-        branch_results = {}
+    def evaluate(self, point, identity):
+        """Evaluate one frequency-free whole-point leaf (static C or linear modes).
+
+        These leaves have no frequency work and no root, so the native Sweep
+        point producer does not apply; both storages use this one frame.
+        """
         observation = None
         try:
             program = self.program_at(point)
             observation = self._affine_evidence
-            if baseline or not self.roots:
-                # The complete baseline/healthy value frame already returns
-                # its actual root packets. Do not solve those roots in a
-                # separate prepass and then repeat them in the aggregate.
-                inputs = program.inputs(point)
-                if any(row['spec'].get('search') for row in program.observable_metadata()
-                       if row['start_index'] is not None):
-                    native = program.native_program(inputs,program_owner=self._program_owner,admit_core=True,
-                                                    affine_evidence=self._affine_evidence)
-                    candidate = self._execute_native_candidate(native,inputs,operation='evaluate')
-                    completed,completed_errors = [],[]
-                    for row in native.root_layout:
-                        result,packet,error = self._search_native_branch(program,native,candidate,row,
-                            inputs.branch_starts_rad_s[row['start_index']])
-                        branch_results[row['start_index']] = result
-                        if result.failure is not None:
-                            raise EvaluationFailure(result.failure,result=result,
-                                dependencies=self._dependencies(branch_results))
-                        completed.append((row['start_index'],packet))
-                        completed_errors.append(error)
-                    outcome = self._execute_native_completed_value(program,point,tuple(completed),
-                        completed_branch_errors=tuple(completed_errors),operation='evaluate')
-                else:
-                    outcome = self._execute_native_value(program, inputs, operation='evaluate')
-            else:
-                # First evaluate the complete candidate once, using the
-                # baseline roots only as Newton starts. Healthy roots and all
-                # requested values therefore share this actual graph frame.
-                starts = self._native_branch_starts(point, baseline=False)
-                inputs = program.inputs(point, branch_starts_rad_s=starts)
-                outcome, native, raw_frame = self._execute_native_value(
-                    program, inputs, operation='evaluate', return_frame=True,
-                )
-                raw_result,current_error = raw_frame
-                raw_aux = raw_result[1]
-                packet_by_start = _auxiliary_by_ordinal(raw_aux.branch_packets)
-                projected_by_start = _auxiliary_by_ordinal(outcome.aux.branch_results)
-                packets,packet_errors = {},{}
-                needs_completed_frame = False
-                branch_packets_by_id = {}
-                for row in native.root_layout:
-                    start_index = row['start_index']
-                    key = self._dependency_key(row)
-                    initial = projected_by_start[start_index]
-                    packet = packet_by_start[start_index]
-                    from ..numerics import frame_evidence
-                    declaration = row['declaration']
-                    dependency = ('root_occurrence',row['view_index'],start_index,
-                        (declaration.kind,declaration.coordinate_index,declaration.row_index,
-                         declaration.column_index,declaration.family,declaration.output_index,
-                         declaration.input_index))
-                    packet_error = frame_evidence.for_dependency(current_error,dependency)
-                    if initial.failure is not None:
-                        if initial.failure.kind != 'numerical_resolution_unresolved':
-                            branch_results[start_index] = initial
-                            raise EvaluationFailure(
-                                initial.failure, result=initial,
-                                dependencies=self._dependencies(branch_results),
-                            )
-
-                        needs_completed_frame = True
-
-                        def make_job(job_id, actual, start):
-                            return SimpleNamespace(id=job_id, point=actual, omega=start)
-
-                        def evaluate(jobs):
-                            values_at = []
-                            for job in jobs:
-                                result_at, packet_at, error_at = self._native_branch_at(
-                                    job.point, start_index, job.omega,
-                                    operation='evaluate',
-                                )
-                                result_at = replace(result_at, id=job.id)
-                                branch_packets_by_id[job.id] = (packet_at,error_at)
-                                values_at.append(result_at)
-                            return tuple(values_at)
-
-                        def observe(values_at, actual, result_at, t):
-                            record = quantity_record(result_at)
-                            record.update(parameters=actual, origin='root_continuation',
-                                          source_index=int(identity),
-                                          continuation_t_f64=bits(t),
-                                          **self.context(actual))
-                            if self.result_sink is not None and self.result_sink.domain == 'sweep':
-                                record['program_sha256'] = self.program_at(actual).program_sha256
-                            self.emit('evaluation', record)
-
-                        initial = continue_root(
-                            baseline=self.baseline_values,
-                            values=parameter_values(point),
-                            baseline_root=self.anchors[key].root_omega_rad_s,
-                            endpoint_view=point,
-                            initial_result=initial,
-                            candidate_view=lambda values_at: _point_at(point, values_at),
-                            make_job=make_job, evaluate=evaluate,
-                            identity=str(identity), observe=observe,
-                        )
-                        packet,packet_error = branch_packets_by_id[initial.id]
-                    if row['kind'] == 'diagonal_root':
-                        initial = diagonal_passive_policy(initial,
-                            node_count=len(program.program.views[row['view_index']].node_ids),
-                            precision=program.program.precision)
-                    if initial.failure is not None:
-                        branch_results[start_index] = initial
-                        raise EvaluationFailure(
-                            initial.failure, result=initial,
-                            dependencies=self._dependencies(branch_results),
-                        )
-                    branch_results[start_index] = initial
-                    packets[start_index] = packet
-                    packet_errors[start_index] = packet_error
-                if needs_completed_frame:
-                    completed_branches = tuple(
-                        (row['start_index'], packets[row['start_index']])
-                        for row in native.root_layout
-                    )
-                    outcome = self._execute_native_completed_value(
-                        program, point, completed_branches,
-                        completed_branch_errors=tuple(packet_errors[row['start_index']] for row in native.root_layout),
-                        operation='evaluate',
-                    )
+            inputs = program.inputs(point)
+            outcome = self._execute_native_value(program, inputs, operation='evaluate')
             program.require_primal(outcome)
             bodies = project_primal_bodies(program, outcome, inputs, ephemeral=self.ephemeral)
-            branches = _auxiliary_by_ordinal(outcome.aux.branch_results)
-            for row in self.roots:
-                index = row['start_index']
-                actual = branches[index]
-                if row['kind'] == 'diagonal_root' and not (baseline and self.spec['type'] == 'diagonal_root'):
-                    actual = diagonal_passive_policy(actual,
-                        node_count=len(program.program.views[
-                            program.program.observables[row['observable_index']].view_index].node_ids),
-                        precision=program.program.precision)
-                branches[index] = actual
-                if actual.failure is not None:
-                    raise EvaluationFailure(actual.failure, result=actual,
-                                            dependencies=self._dependencies(branches))
             visible = [row for row in program.observable_metadata() if not row['hidden']]
-            if self.spec['type'] == 'direct_solve':
-                values = {row['kind']: getattr(bodies[row['observable_index']], row['kind']) for row in visible}
-                result = EvaluationResult(identity, **values, evidence_bytes=program_evidence(
-                    outcome, point_contexts(program, inputs)[visible[0]['observable_index']]))
-            else:
-                result = replace(bodies[visible[0]['observable_index']], id=identity)
-            dependencies = {quantity_body_id(bodies[row['observable_index']])[0]:
-                            quantity_body_id(bodies[row['observable_index']])[1]
-                            for row in program.observable_metadata() if row['hidden']}
-            if baseline:
-                for row in self.roots:
-                    anchor = bodies[row['observable_index']]
-                    if not row['hidden']:
-                        anchor = result
-                    self.anchors[self._dependency_key(row)] = anchor
-            return self._bind_affine_evidence(result, observation), dependencies
-        except EvaluationFailure as error:
-            result = error.result if error.result is not None else EvaluationResult(identity, failure=error.failure)
-            result = replace(result, id=identity)
-            dependencies = dict(error.dependencies)
-            dependencies.pop(quantity_body_id(result)[0], None)
-            return self._bind_affine_evidence(result, observation), dependencies
+            result = replace(bodies[visible[0]['observable_index']], id=identity)
+            return self._bind_affine_evidence(result, observation), {}
         except SCNSimError as error:
             if error.kind not in _NUMERICAL_FAILURES:
                 raise
             failure = NumericalFailure(error.kind, error.stage, str(error), record_bytes(error.evidence))
             return self._bind_affine_evidence(
-                EvaluationResult(identity, failure=failure), observation
-            ), self._dependencies(branch_results)
-
+                EvaluationResult(identity, failure=failure), observation), {}
 
     def record(self, point, result, dependencies, **occurrence):
         if self.ephemeral:
@@ -995,19 +887,6 @@ class PhysicalAnalysis:
             **values,
         }
 
-    @staticmethod
-    def _native_certificate_lane(certificate, lane):
-        """Detach one failed lane while leaving successful certificates unencoded."""
-        return replace(
-            certificate,
-            status=np.asarray(certificate.status)[lane],
-            eta=np.asarray(certificate.eta)[lane],
-            residual_numerator=np.asarray(certificate.residual_numerator)[lane],
-            residual_denominator=np.asarray(certificate.residual_denominator)[lane],
-            performed=np.asarray(certificate.performed)[lane],
-            present=np.asarray(certificate.present)[lane],
-        )
-
     def _pin_native_core(self, native, stack):
         if self._program_owner is not None:
             stack.enter_context(self._program_owner.hold_exact_core(native.core))
@@ -1031,7 +910,7 @@ class PhysicalAnalysis:
         require_native_candidate(candidate)
         return candidate
 
-    def _execute_native_value(self, program, inputs, *, operation, return_frame=False):
+    def _execute_native_value(self, program, inputs, *, operation):
         """Execute one checked whole-value frame through the native provider."""
         import jax.numpy as jnp
         from ..numerics.native_sparse import checked_native
@@ -1063,60 +942,7 @@ class PhysicalAnalysis:
                     compile_key=compile_key, owner=self._program_owner,
                     phase='native_physical_value', details={'operation': operation},
                 )
-            outcome = project_native_outcome(native, result, checked_error, compact_evidence=self.ephemeral)
-        if return_frame:
-            # The detached branch values explain typed outcomes; this short
-            # lived raw frame is needed only when an unresolved endpoint must
-            # continue from its actual final root packet.
-            return outcome, native, (result,checked_error)
-        return outcome
-
-    def _execute_native_completed_value(self, program, point, completed_branches, *, completed_branch_errors, operation):
-        """Finish one endpoint frame from actual continuation packets, without re-rooting."""
-        import jax.numpy as jnp
-        from ..numerics import frame_evidence
-        from ..numerics.native_sparse import checked_native
-        from ..numerics.evidence import project_native_outcome
-
-        starts = self._native_branch_starts(point, baseline=not self.anchors)
-        for start_index, packet in completed_branches:
-            starts[start_index] = np.asarray(packet.omega).item()
-        inputs = program.inputs(point, branch_starts_rad_s=starts)
-        native = program.native_program(
-            inputs, program_owner=self._program_owner, admit_core=True,
-            affine_evidence=self._affine_evidence,
-        )
-        branch_starts = tuple(start for start, _ in completed_branches)
-        packets = tuple(packet for _, packet in completed_branches)
-        source_indices = tuple(native.input_layout['omega']['source_indices'])
-        with self.backend.jax.enable_x64(True), self.backend.jax.default_device(self.backend.device):
-            omega_source = jnp.asarray(inputs.omega_rad_s, dtype=self.backend.complex_dtype)
-            omega = omega_source[jnp.asarray(source_indices, dtype=jnp.int32)]
-        candidate = self._execute_native_candidate(native, inputs, operation=operation)
-
-        errors = completed_branch_errors
-        def complete(candidate_state, frequencies, actual_packets, actual_errors):
-            ordered = tuple(zip(branch_starts, actual_packets, strict=True))
-            return native.completed_primal_function(candidate_state, frequencies, ordered, actual_errors)
-
-        operands = (candidate, omega, packets, errors)
-        function = checked_native(complete)
-        compile_key = native.variant_key(
-            'value', device=self.backend.device, operands=operands,
-            transform=('checked_completed_value',frame_evidence.structure(errors)),
-        )
-        candidate_scope = (nullcontext() if self.operation_resources is None else
-                           self.operation_resources.candidate_compute())
-        with ExitStack() as stack:
-            self._pin_native_core(native, stack)
-            with candidate_scope:
-                error, result = self.backend.execute_native(
-                    function, *operands, precision=self.backend.precision,
-                    compile_key=compile_key, owner=self._program_owner,
-                    phase='native_completed_physical_value',
-                    details={'operation': operation},
-                )
-            return project_native_outcome(native, result, error, compact_evidence=self.ephemeral)
+            return project_native_outcome(native, result, checked_error)
 
     def _execute_native_chunk(self, native, candidate, rows, omega_source, *,
                               prior_check_status, prior_certificate_status,
@@ -1317,7 +1143,7 @@ class PhysicalAnalysis:
                                 if certificates is None:
                                     certificates = frame_evidence.certificates(outcome.errors)
                                 certificate_rows = tuple(
-                                    self._native_certificate_lane(certificate, lane)
+                                    self._native_certificate_row(certificate, lane)
                                     for certificate in certificates
                                 )
                                 failed_rows.append(row)
@@ -1419,11 +1245,13 @@ class PhysicalAnalysis:
             })
 
         def failure_certificates(work_rows):
+            # The certificates of the failed frequencies, as Memory keeps them.
+            records = (self.result_sink.direct_work(row['work_index']) for row in work_rows)
             return tuple(
                 certificate
-                for row in work_rows
-                for certificate in self.result_sink.direct_work(
-                    row['work_index'])['certificates']
+                for record in records
+                if in_memory or record['check_status'] or record['certificate_status']
+                for certificate in record['certificates']
             )
 
         def prepare_work(program, inputs, native, work_rows):
@@ -1533,7 +1361,7 @@ class PhysicalAnalysis:
             candidate = self._execute_native_candidate(native, inputs, operation=operation)
             result, packet, error = execute_native_branch_packet(native,candidate,start_index,omega,
                 backend=self.backend,program_owner=self._program_owner,
-                operation_resources=self.operation_resources,compact_evidence=self.ephemeral)
+                operation_resources=self.operation_resources)
             return self._bind_affine_evidence(result, observation), packet, error
 
     def _native_branch_starts(self, point, *, baseline):
@@ -1556,8 +1384,6 @@ class PhysicalAnalysis:
 
     def _run_native_sweep_point(self, point, identity, *, baseline=False):
         """Evaluate one Sweep point with the shared native candidate/work graph."""
-        if self.result_sink is None or self.result_sink.domain != 'sweep':
-            raise RuntimeError('native Sweep evaluation requires its operation scratch sink')
         if self.spec['type'] not in {
             'direct_solve', 'response_element', 'operator', 'diagonal_root',
             'operator_element_root', 'hybridized_pole', 'transfer_zero',
@@ -1585,7 +1411,7 @@ class PhysicalAnalysis:
         def consume_work(row, lane, *, check_value, certificate_value,
                          check_position, certificate_position, certificates,
                          family_array):
-            self.result_sink.stage_native_work(namespace, row['work_index'], {
+            self._work.stage_native_work(namespace, row['work_index'], {
                 'work_index': row['work_index'],
                 'source_index': row['source_index'],
                 'view_index': row['view_index'],
@@ -1605,7 +1431,7 @@ class PhysicalAnalysis:
             return tuple(
                 certificate
                 for row in work_rows
-                for certificate in self.result_sink.native_work(
+                for certificate in self._work.native_work(
                     namespace, row['work_index'])['certificates']
             )
 
@@ -1640,7 +1466,7 @@ class PhysicalAnalysis:
                     )
                 families = {
                     family: np.stack(tuple(
-                        self._load_array(self.result_sink.native_work(
+                        self._load_array(self._work.native_work(
                             namespace, work_index,
                         )['families'][family])
                         for work_index in work_indices
@@ -1660,7 +1486,7 @@ class PhysicalAnalysis:
                     'certificate_position': record['certificate_position'],
                     'certificates': record['certificates'],
                 } for work_index in unique_work for record in (
-                    self.result_sink.native_work(namespace, work_index),
+                    self._work.native_work(namespace, work_index),
                 ))
                 evidence = evidence_bytes({
                     'terminal_ids': context['terminal_ids'],
@@ -1711,7 +1537,8 @@ class PhysicalAnalysis:
                         record.update(parameters=actual, origin='root_continuation',
                                       source_index=ordinal, continuation_t_f64=bits(t),
                                       **self.context(actual))
-                        record['program_sha256'] = self.program_at(actual).program_sha256
+                        if self._work is self.result_sink:
+                            record['program_sha256'] = self.program_at(actual).program_sha256
                         self.emit('evaluation', record)
 
                     anchor = self.anchors[key]
@@ -1819,12 +1646,14 @@ class PhysicalAnalysis:
                             body_id, body_bytes = quantity_body_id(body)
                             dependencies[body_id] = body_bytes
                             body_ids[row['observable_index']] = body_id
-                if selected.failure is None and not self.ephemeral:
-                    # As for a single point, the stored coupling names its branch
-                    # bodies; reading it back resolves them through these rows.
+                if selected.failure is None:
+                    # The coupling names its branch bodies; reading it, in
+                    # either storage, resolves them through these rows.
                     selected = with_coupling_branches(selected, coupling_branches(
                         program.observable_metadata(), public,
-                        lambda branch: body_ids[branch['observable_index']]))
+                        (lambda branch: {'observable_index': branch['observable_index']})
+                        if self.ephemeral else
+                        (lambda branch: {'body_id': body_ids[branch['observable_index']]})))
                 if selected.failure is not None:
                     raise EvaluationFailure(selected.failure, result=selected,
                                             dependencies=dependencies)
@@ -1842,7 +1671,7 @@ class PhysicalAnalysis:
                 family = occurrence['family']
                 family_values = []
                 for work_index in occurrence['work_indices']:
-                    work_record = self.result_sink.native_work(namespace, work_index)
+                    work_record = self._work.native_work(namespace, work_index)
                     family_values.append(self._load_array(work_record['families'][family]))
                 matrices.append(np.stack(tuple(family_values)))
             with self.backend.jax.enable_x64(True), self.backend.jax.default_device(self.backend.device):
@@ -1897,12 +1726,12 @@ class PhysicalAnalysis:
             return self._bind_affine_evidence(
                 EvaluationResult(str(identity), failure=failure), observation), {}
         finally:
-            self.result_sink.release_native_work(namespace)
+            self._work.release_native_work(namespace)
 
     def _native_sweep_work_evidence(self, native, namespace, context, candidate):
         """Retain actual per-frequency certificates without retaining outcomes."""
         work = tuple(
-            self.result_sink.native_work(namespace, row['work_index'])
+            self._work.native_work(namespace, row['work_index'])
             for row in native.work_layout
         )
         return evidence_bytes({
@@ -1925,7 +1754,12 @@ class PhysicalAnalysis:
         })
 
     def _run_native_sweep(self, points):
-        """Run each declared point in order and retain only spool body refs."""
+        """Run each requested point in order: a Sweep, or one single point.
+
+        A single-point call and a Sweep share this producer in both storages.
+        A Sweep keeps a failed point as data; a single point raises its typed
+        failure, as every other single call does.
+        """
         cache = {}
         baseline_needed = self.spec['type'] in _ROOT_TYPES
         if baseline_needed:
@@ -1945,15 +1779,22 @@ class PhysicalAnalysis:
                 'anchors': self._anchor_references(),
                 'resume_state': None,
             })
-            key = point_identity(self.baseline)
-            cache[key] = self.result_sink.cache_sweep_point(baseline_record)
+            # The baseline of a diagonal-root request is anchored before the
+            # passive-root policy; a requested point at the same parameters
+            # reuses it only if it also passes that policy.
+            if self.spec['type'] != 'diagonal_root' or diagonal_passive_policy(result,
+                    node_count=len(self.program.program.views[
+                        self.program.program.observables[0].view_index].node_ids),
+                    precision=self.program.program.precision).failure is None:
+                cache[point_identity(self.baseline)] = self._work.cache_sweep_point(baseline_record)
 
+        first_failure = None
         point_count = 0
         for ordinal, point in enumerate(points):
             point_count += 1
             key = point_identity(point)
             if key in cache:
-                original = self.result_sink.sweep_point(cache[key])
+                original = self._work.sweep_point(cache[key])
                 record = dict(original)
                 record.pop('ordinal', None)
                 record.pop('continuations', None)
@@ -1972,7 +1813,13 @@ class PhysicalAnalysis:
                     source_index=ordinal, origin='requested_point',
                     cache_hit=False, numerical_source_id=result.id,
                 )
-                cache[key] = self.emit('evaluation', record)
+                reference = self.emit('evaluation', record)
+                cache[key] = (reference if self._work is self.result_sink
+                              else self._work.cache_sweep_point(record))
+                if first_failure is None:
+                    first_failure = result.failure
+        if first_failure is not None and self.analysis['parameter_source']['kind'] == 'point':
+            raise numerical_error(first_failure)
 
         terminal = {
             'type': self.spec['type'], 'point_count': point_count,
@@ -1983,6 +1830,21 @@ class PhysicalAnalysis:
         if baseline_needed:
             terminal['baseline_anchor_schema'] = 'scnsim.benchmark_root_anchor'
         return terminal
+
+    def _run_whole_point(self, points):
+        """Run the one requested point of a frequency-free whole-point leaf."""
+        point_count = 0
+        for ordinal, point in enumerate(points):
+            point_count += 1
+            result, dependencies = self.evaluate(point, str(ordinal))
+            self.emit('evaluation', self.record(
+                point, result, dependencies, source_index=ordinal, origin='requested_point',
+                cache_hit=False, numerical_source_id=result.id,
+            ))
+            if result.failure is not None:
+                raise numerical_error(result.failure)
+        return {'type': self.spec['type'], 'point_count': point_count,
+                'backend': self.backend.native_program_identity('evaluate')}
 
     def run(self, points):
         if self.result_sink is not None and self.result_sink.domain == 'direct':
@@ -1998,48 +1860,6 @@ class PhysicalAnalysis:
             else:
                 raise RuntimeError('Direct request yielded more than its one declared point')
             return self._run_native_direct(point)
-        if self.result_sink is not None and self.result_sink.domain == 'sweep':
-            return self._run_native_sweep(points)
-        cache, seen = {}, set()
-        baseline_needed = self.spec['type'] in _ROOT_TYPES
-        if baseline_needed:
-            result, dependencies = self.evaluate(self.baseline, 'baseline', baseline=True)
-            record = self.record(self.baseline, result, dependencies, origin='baseline', cache_hit=False)
-            self.emit('evaluation', record)
-            if result.failure is not None:
-                raise numerical_error(result.failure)
-            self.emit('baseline_ready', {
-                'schema': 'scnsim.benchmark_root_anchor', 'schema_version': 1,
-                'baseline': record,
-                'anchors': self._anchor_references(),
-                'resume_state': None,
-            })
-            if self.spec['type'] == 'diagonal_root':
-                result = diagonal_passive_policy(result,
-                    node_count=len(self.program.program.views[
-                        self.program.program.observables[0].view_index].node_ids),
-                    precision=self.program.program.precision)
-            key = point_identity(self.baseline)
-            cache[key], seen = (result, dependencies), {key}
-        first_failure = None
-        point_count = 0
-        for ordinal, point in enumerate(points):
-            point_count += 1
-            key = point_identity(point)
-            if key not in cache:
-                cache[key] = self.evaluate(point, str(ordinal))
-            result, dependencies = cache[key]
-            self.emit('evaluation', self.record(
-                point, result, dependencies, source_index=ordinal, origin='requested_point',
-                cache_hit=key in seen, numerical_source_id=result.id,
-            ))
-            seen.add(key)
-            if first_failure is None:
-                first_failure = result.failure
-        if first_failure is not None and self.analysis['parameter_source']['kind'] == 'point' and not self.ephemeral:
-            raise numerical_error(first_failure)
-        terminal = {'type': self.spec['type'], 'point_count': point_count,
-                    'backend': self.backend.native_program_identity('evaluate')}
-        if baseline_needed:
-            terminal['baseline_anchor_schema'] = 'scnsim.benchmark_root_anchor'
-        return terminal
+        if self.spec['type'] in _WHOLE_POINT_TYPES:
+            return self._run_whole_point(points)
+        return self._run_native_sweep(points)

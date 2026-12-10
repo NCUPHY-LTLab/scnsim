@@ -617,7 +617,7 @@ def _basis_directions(jnp, count, dimension, *, dtype, indices=None):
 
 def sensitivity_derivative(native, arguments, *, derivative_kind, quantity_program,
                            inputs, prepared_analysis, backend, program_owner,
-                           execution_policy, frame_owner, compact_evidence=False,
+                           execution_policy, frame_owner,
                            completed_branches=None, completed_branch_errors=None):
     """Acquire optional original-point search, then consume its local implicit AD."""
     searches = ()
@@ -626,13 +626,12 @@ def sensitivity_derivative(native, arguments, *, derivative_kind, quantity_progr
         from .physical_analysis import acquire_completed_root_frame
         native,completed,_,searches = acquire_completed_root_frame(quantity_program,inputs,
             backend=backend,program_owner=program_owner,
-            operation_resources=backend.operation_resources,
-            compact_evidence=compact_evidence,discover=True)
+            operation_resources=backend.operation_resources,discover=True)
         completed_branches,completed_branch_errors = completed
     outcome = _sensitivity_derivative(native,arguments,derivative_kind=derivative_kind,
         quantity_program=quantity_program,inputs=inputs,prepared_analysis=prepared_analysis,
         backend=backend,program_owner=program_owner,execution_policy=execution_policy,
-        frame_owner=frame_owner,compact_evidence=compact_evidence,
+        frame_owner=frame_owner,
         completed_branches=completed_branches,completed_branch_errors=completed_branch_errors)
     from ..numerics.evidence import attach_root_search_metadata
     outcome = attach_root_search_metadata(outcome,searches)
@@ -641,7 +640,7 @@ def sensitivity_derivative(native, arguments, *, derivative_kind, quantity_progr
 
 def _sensitivity_derivative(native, arguments, *, derivative_kind, quantity_program,
                            inputs, prepared_analysis, backend, program_owner,
-                           execution_policy, frame_owner, compact_evidence=False, completed_branches=None, completed_branch_errors=None):
+                           execution_policy, frame_owner, completed_branches=None, completed_branch_errors=None):
     """Evaluate one checked JVP, VJP, or blocked Jacobian on the shared core."""
     import jax
     import jax.numpy as jnp
@@ -700,7 +699,7 @@ def _sensitivity_derivative(native, arguments, *, derivative_kind, quantity_prog
                               branch_frame.outcome.check_status,
                               branch_frame.outcome.certificate_status)
             return project_native_jvp_outcome(native, (raw, derivative), branch_error,
-                                              error_frames=tuple(error_frames), compact_evidence=compact_evidence)
+                                              error_frames=tuple(error_frames))
 
         if derivative_kind == 'jacobian':
             output_count = sum(block.row_count for block in quantity_program.output_layout.blocks)
@@ -784,7 +783,7 @@ def _sensitivity_derivative(native, arguments, *, derivative_kind, quantity_prog
                               branch_frame.outcome.certificate_status)
             return project_native_jacobian_outcome(native, (raw, jacobian),
                 branch_error,
-                error_frames=tuple(error_frames), compact_evidence=compact_evidence)
+                error_frames=tuple(error_frames))
 
         if derivative_kind == 'vjp':
             weights = jnp.asarray(quantity_program.weight_vector(
@@ -829,14 +828,14 @@ def _sensitivity_derivative(native, arguments, *, derivative_kind, quantity_prog
                               branch_frame.outcome.check_status,
                               branch_frame.outcome.certificate_status)
             return project_native_derivative_outcome(native, (raw, gradient), branch_error,
-                output_covectors=output_covectors, error_frames=tuple(error_frames), compact_evidence=compact_evidence)
+                output_covectors=output_covectors, error_frames=tuple(error_frames))
 
         raise TypeError(f'unsupported Sensitivity derivative {derivative_kind!r}')
 
 
 def objective_value_and_gradient(native, arguments, loss, *, active_keys, backend,
                                  coefficients, program_owner, execution_policy,
-                                 frame_owner, compact_evidence=False, completed_branches=None, completed_branch_errors=None):
+                                 frame_owner, completed_branches=None, completed_branch_errors=None):
     """Differentiate the exact shared Objective loss through bounded chunks."""
     import jax
     import jax.numpy as jnp
@@ -895,6 +894,5 @@ def objective_value_and_gradient(native, arguments, loss, *, active_keys, backen
         derivative = project_native_derivative_outcome(
             native, (raw_aux, gradient), branch_error,
             output_covectors=output_covectors, error_frames=tuple(error_frames),
-            compact_evidence=compact_evidence,
         )
         return derivative, payload

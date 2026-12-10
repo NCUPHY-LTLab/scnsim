@@ -512,8 +512,9 @@ def _same_call_certificates(family):
         declaration, packet = args[:2]
         raw = _tree(_root_typed(packet))
         expected = dict(raw)
-        if kwargs.get("compact_evidence", False):
-            expected.pop("selected_state")
+        # The solver's working state belongs to the live packet only; no
+        # Result exposes it and no Workspace stores it (Issue 63).
+        expected.pop("selected_state")
         observed.remember(result.evidence_bytes, expected)
         observed.raw_roots[id(result.evidence_bytes)] = raw
         if family == "root":
@@ -733,8 +734,9 @@ def _public_values(family, result):
     if family == "operator":
         return _operator_saved(result)
     if family == "root":
-        return {key: _saved_values(getattr(result, key))
-                for key in ("root", "frequency", "linewidth", "slope")}
+        return {**{key: _saved_values(getattr(result, key))
+                   for key in ("root", "frequency", "linewidth", "slope")},
+                "evidence": _tree(result.evidence)}
     if family == "sensitivity":
         return {"status": result.status, "quantities": _saved_values(result.quantities),
                 "primal": _saved_values(tuple(result.primal)),
@@ -898,14 +900,6 @@ _SWEEP_ROW_CONSTANTS = ("view_index", "demand")
 # Root-type sweep families. Their points solve no frequency row.
 _ROOT_SWEEPS = ("root", "root_failure", "pole", "transfer_zero", "coupling")
 
-# The public evidence of these families differs between the storages for single
-# points and sweeps alike: Memory exposes no evidence, a Workspace exposes the
-# stored record. Which form both should expose is open on
-# https://github.com/NCUPHY-LTLab/scnsim/issues/58#issuecomment-6825469879,
-# so Memory and Workspace are compared on every other public value.
-_STORAGE_SPECIFIC_EVIDENCE = ("pole", "transfer_zero", "coupling")
-
-
 def _coupled_plan():
     """Two LC tanks joined by a small capacitor; the first tank's capacitance is swept."""
     inputs = ParameterDefinitions(id="coupled_inputs")
@@ -991,19 +985,6 @@ def _sweep_point_values(family, result):
         family, ("root", "frequency", "linewidth", "slope"))
     return {**{name: _saved_values(getattr(result, name)) for name in names},
             "evidence": _tree(result.evidence)}
-
-
-def _storage_comparable(family, rows):
-    """Public sweep values without the evidence whose form is specific to the storage."""
-    rows = json.loads(json.dumps(rows))
-    for row in rows:
-        if family in _STORAGE_SPECIFIC_EVIDENCE and row["succeeded"]:
-            del row["result"]["evidence"]
-        if not row["succeeded"]:
-            # A Workspace keeps the selected-state arrays of the root packet in
-            # the failure evidence, as a single-point Workspace failure does.
-            row["failure"]["evidence"].pop("selected_state", None)
-    return rows
 
 
 def _sweep_saved(family, result):
@@ -1850,17 +1831,15 @@ class EvidenceV4Tests(unittest.TestCase):
                     evidence = [row["result"]["evidence"] for row in saved[storage]]
                     self.assertTrue(evidence[0]["affine_evidence"])
                     self.assertEqual(evidence[1], {})
+            # Every public value, root evidence and failure evidence included.
             _assert_same(self, "sweep/" + family + "/memory_workspace_values",
-                         _storage_comparable(family, saved["memory"]),
-                         _storage_comparable(family, saved["workspace"]))
-            # The evidence left out above differs as it does for a single point.
-            for memory, workspace in zip(saved["memory"], saved["workspace"]):
-                if family in _STORAGE_SPECIFIC_EVIDENCE:
-                    self.assertEqual(memory["result"]["evidence"], {})
-                    self.assertTrue(workspace["result"]["evidence"])
-                if not memory["succeeded"]:
-                    self.assertNotIn("selected_state", memory["failure"]["evidence"])
-                    self.assertIn("selected_state", workspace["failure"]["evidence"])
+                         saved["memory"], saved["workspace"])
+            for row in saved["memory"]:
+                if family in _ROOT_SWEEPS and row["succeeded"]:
+                    # A root point exposes its root record, as a single point does.
+                    self.assertIn("certificates", row["result"]["evidence"])
+                evidence = row["result"]["evidence"] if row["succeeded"] else row["failure"]["evidence"]
+                self.assertNotIn("selected_state", json.dumps(evidence))
             _assert_same(self, "sweep/" + family + "/memory_workspace_native",
                          native["memory"], native["workspace"])
             # The fixed reader expands the stored columnar runs into the rows
@@ -1963,14 +1942,11 @@ class EvidenceV4Tests(unittest.TestCase):
                 _checkpoint(self)
                 self.assertTrue(archived, "No own-call stored certificate objects")
                 stored_rows = [certificate for obj in archived for certificate in obj["certificates"]]
-                if family == "direct":
+                if family in ("direct", "operator"):
+                    # A single-point Operator runs the same frequency work as a
+                    # sweep point, in both storages; its stored work evidence
+                    # holds each lane's certificates as Direct does.
                     _assert_same(self, key + "/all_stored_certificates", actual.direct_expected, stored_rows)
-                elif family == "operator":
-                    # Operator's ordinary quantity program publishes the
-                    # same full typed primal certificate sequence. It does
-                    # not use Direct's historical lane detachment.
-                    expected_rows = [row for frame in actual.primal_expected for row in frame]
-                    _assert_same(self, key + "/all_stored_certificates", expected_rows, stored_rows)
                 elif family == "sensitivity":
                     self.assertEqual(len(actual.derivative_expected), 1)
                     self.assertEqual(len(archived), 1)
@@ -1986,9 +1962,8 @@ class EvidenceV4Tests(unittest.TestCase):
                         reference = claim["reference"]
                         rows = by_ref[(reference["sha256"], reference["role"])]["certificates"]
                         expected_positions.append([claim["expected"]])
-                        # Missing raw packet fields remain a strict error.
-                        # selected_state is required only for a full saved
-                        # packet, never for compact Memory root histories.
+                        # Missing raw packet fields remain a strict error;
+                        # the expected packet already omits selected_state.
                         actual_positions.append([_certificate_signature(row, claim["expected"]) for row in rows])
                     _assert_same(self, key + "/logical_stored_certificates", expected_positions, actual_positions)
                 detached = _saved_certificates(result) if family == "direct" else None
@@ -2014,8 +1989,7 @@ class EvidenceV4Tests(unittest.TestCase):
                 self.assertEqual(values[0]["stages"][0]["history"][0]["evaluation_ordinal"], 0)
                 self.assertEqual(values[1]["stages"][0]["history"][0]["evaluation_ordinal"], 0)
             _assert_same(self, family + "/memory_workspace_values", values[0], values[1])
-            if family != "operator":
-                _assert_same(self, family + "/memory_workspace_native", native[0], native[1])
+            _assert_same(self, family + "/memory_workspace_native", native[0], native[1])
 
     def test_memory_workspace_postclose_and_fresh_process_exact_bits_direct(self):
         self._assert_family_storage_exact_bits("direct")

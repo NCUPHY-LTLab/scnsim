@@ -25,6 +25,7 @@ from ..numerics.evidence import numerical_error
 from ..numerics.models import EvaluationResult
 from ..numeric_encoding import record_document, decode_record
 from ..value_storage import immutable_array
+from .root_evidence import coupling_branch, root_evidence
 from ..visualization.presentation import Theme
 from .base import LineDiscretization, MatrixFamilyResult, MatrixView, Result, _fresh_quantity_attribute, _sha256
 from .derived import TraceResult
@@ -608,6 +609,27 @@ def _quantity_from_spec(record: object) -> Quantity:
     return quantity_from_envelope(record, registry=units.registry)
 
 
+_ROOT_KINDS = frozenset(("diagonal_root", "operator_element_root", "hybridized_pole",
+                         "transfer_zero", "residue_normalized_coupling"))
+
+
+def _coupling_branches(raw: EvaluationResult, dependencies) -> tuple:
+    """The ``branches`` of a coupling's evidence, from the branch roots it holds."""
+    named = record_document(raw.evidence_bytes).get("branches")
+    if not named:
+        return ()
+    roots = {locator: body for locator, body in dependencies}
+    branches = []
+    for branch in named:
+        body = roots[("observable", branch["observable_index"])]
+        branches.append(coupling_branch(
+            role=branch["role"], binding=branch["binding"],
+            root=np.asarray(body.root_omega_rad_s), slope=np.asarray(body.root_slope),
+            record=decode_record(record_document(body.evidence_bytes)), null_vector=body.null_vector,
+            residue=np.asarray(raw.residue_a if branch["role"] == "a" else raw.residue_b)))
+    return tuple(branches)
+
+
 def _evaluation_result(
     *, payload: Mapping[str, object], point: Mapping[str, object], request: Mapping[str, object],
     plan_sha256: str, request_sha256: str, execution_id: str,
@@ -668,10 +690,11 @@ def _evaluation_result(
     affine_rows = record_document(raw.evidence_bytes).get("affine_evidence")
     if affine_rows:
         fields["evidence"] = {"affine_evidence": decode_record(affine_rows)}
-    if raw.failure is not None and kind == "linear_modes":
-        # Issue 63 rule for new results: a failed single call raises its typed
-        # error in Memory as in a Workspace, with the same failure evidence.
-        raise numerical_error(raw.failure)
+    if raw.failure is None and kind in _ROOT_KINDS:
+        fields["evidence"] = root_evidence(
+            decode_record(record_document(raw.evidence_bytes)), spec,
+            null_vector=raw.null_vector,
+            branches=_coupling_branches(raw, point["dependencies"]))
     if raw.failure is None:
         if kind == "linear_modes":
             evidence = decode_record(record_document(raw.evidence_bytes))
@@ -804,15 +827,6 @@ def _evaluation_result(
     result_type = {"static_capacitance": InMemoryStaticCapacitanceResult,
                    "static_capacitance_element": InMemoryStaticCapacitanceElementResult,
                    "linear_modes": InMemoryLinearModesResult}.get(kind, InMemoryAnalysisResult)
-    if raw.failure is not None and kind in {"static_capacitance", "static_capacitance_element"}:
-        # Failure facts remain readable; no failed numerical placeholder is usable.
-        fields.update(evidence=decode_record(record_document(raw.failure.evidence_bytes)),
-                      zero_charge=tuple(context["zero_charge"]))
-        if kind == "static_capacitance":
-            fields.update(row_coordinates=tuple(context["row_coordinates"]),
-                          column_coordinates=tuple(context["column_coordinates"]))
-        if kind == "static_capacitance_element":
-            fields.update(row=spec["row"], column=spec["column"])
     result = _verified_result(result_type, **fields)
     object.__setattr__(result, "_failure_error", None if raw.failure is None else numerical_error(raw.failure))
     object.__setattr__(result, "_memory_report_token", _MEMORY_RESULT_TOKEN)

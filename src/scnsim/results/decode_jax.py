@@ -41,6 +41,7 @@ from .matrix import (
     ScatteringMatrixResult,
 )
 from .modes import linear_mode_fields
+from .root_evidence import coupling_branch, root_evidence
 from .lazy_direct import DirectTraceMapping
 from .optimization_projection import decode_staged_optimization
 from .sweep import _parameter_sweep_result, _point_accessor, _point_outcome
@@ -123,16 +124,19 @@ def _root_frequency_linewidth(record, root):
 
 
 def _quantity_evidence(record, request):
-    evidence = dict(record["evidence"])
+    """The public evidence of a stored root-type or whole-point quantity body."""
     spec = request["spec"]
-    if spec["type"] == "operator_element_root":
-        evidence["row"] = spec["row"]
-        evidence["column"] = spec["column"]
-    elif spec["type"] == "transfer_zero":
-        evidence["family"] = spec["family"]
-        evidence["input"] = spec["input_coordinate"]
-        evidence["output"] = spec["output_coordinate"]
-    return evidence
+    if spec["type"] not in _ROOT_KINDS:
+        return dict(record["evidence"])
+    return root_evidence(
+        record["evidence"], spec,
+        null_vector=_numeric_array(record, "null_vector") if "null_vector" in record else None,
+        branches=(_coupling_branch_evidence(record, record["dependencies"])
+                  if spec["type"] == "residue_normalized_coupling" else ()))
+
+
+_ROOT_KINDS = frozenset(("diagonal_root", "operator_element_root", "hybridized_pole",
+                         "transfer_zero", "residue_normalized_coupling"))
 
 
 def _affine_evidence(record):
@@ -144,18 +148,12 @@ def _coupling_branch_evidence(record, dependencies):
     branch_evidence = []
     for branch in record["evidence"]["branches"]:
         body = dependencies[branch["body_id"]]
-        detail = {
-            "role": branch["role"],
-            "binding": branch["binding"],
-            "root": _numeric_quantity(body, "root_omega_rad_s", "radian / second"),
-            "slope": _numeric_quantity(body, "root_slope", "siemens"),
-            "certificates": body["evidence"],
-        }
-        if "null_vector" in body:
-            detail["null_vector"] = _numeric_quantity(body, "null_vector", "dimensionless")
-        residue_name = "residue_a" if branch["role"] == "a" else "residue_b"
-        detail["residue"] = _numeric_quantity(record, residue_name, "ohm")
-        branch_evidence.append(detail)
+        branch_evidence.append(coupling_branch(
+            role=branch["role"], binding=branch["binding"],
+            root=_numeric_array(body, "root_omega_rad_s"), slope=_numeric_array(body, "root_slope"),
+            record=body["evidence"],
+            null_vector=_numeric_array(body, "null_vector") if "null_vector" in body else None,
+            residue=_numeric_array(record, "residue_a" if branch["role"] == "a" else "residue_b")))
     return tuple(branch_evidence)
 
 
@@ -194,7 +192,7 @@ def _point_result(identity, record, request):
             frequency=units.registry.Quantity(frequency, "hertz"),
             linewidth=units.registry.Quantity(linewidth, "hertz"),
             slope=_numeric_quantity(record, "root_slope", "siemens"),
-            evidence=_affine_evidence(record),
+            evidence=_quantity_evidence(record, request),
             _presentation=presentation,
         )
     if kind == "response_element":
@@ -225,7 +223,6 @@ def _point_result(identity, record, request):
         root = _numeric_quantity(record, "root_omega_rad_s", "radian / second")
         frequency, linewidth = _root_frequency_linewidth(record, root.magnitude)
         evidence = _quantity_evidence(record, request)
-        evidence["null_vector"] = _numeric_quantity(record, "null_vector", "dimensionless")
         return _verified_result(
             DirectQuantityResult,
             identity=identity,
@@ -255,7 +252,6 @@ def _point_result(identity, record, request):
     if kind == "residue_normalized_coupling":
         coupling = _numeric_array(record, "coupling_rad_s")
         evidence = _quantity_evidence(record, request)
-        evidence["branches"] = _coupling_branch_evidence(record, record["dependencies"])
         return _verified_result(
             DirectQuantityResult,
             identity=identity,
