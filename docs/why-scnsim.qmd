@@ -1,0 +1,369 @@
+---
+title: "Why SCNSim is built in-house"
+description: "What SCNSim does for superconducting circuit networks that existing tools do not, with a source for each claim."
+sidebar: overview
+---
+
+SCNSim is built in-house because we need circuit-network results that we can
+check and build on. It is one of three tools the lab develops together:
+[OrcaPen][why-orcapen] is the superconducting layout PDK,
+[SCGSim][scgsim-docs] simulates its layouts electromagnetically and extracts
+quantities such as capacitance matrices, and SCNSim analyses the circuit
+network those quantities describe. SCNSim 1.0 analyses linear networks: a
+Josephson junction enters as its small-signal inductance
+([concept][sn-jj-linear]), and nonlinear Josephson circuits are being designed
+([README][sn-readme-nonlinear]). Four reasons follow:
+
+1. [Every solved equation reports how well it was solved](#certificates).
+2. [Derivatives come from the same checked program](#derivatives).
+3. [Linear modes come straight from an extracted capacitance matrix](#linear-modes).
+4. [We control what SCNSim runs on](#stack).
+
+Each reason gives what we need, where existing tools stop or constrain us, what
+SCNSim does, and the evidence. SCNSim sources link to one fixed revision. Other
+tools are cited from their source at the versions below, checked on
+12 December 2026; a later release may differ.
+
+## The tools compared {#tools-compared}
+
+| Tool | What it is | Version checked |
+| --- | --- | --- |
+| JosephsonCircuits.jl | A Julia "frequency domain simulator for nonlinear circuits containing Josephson junctions", using harmonic balance ([README][jc-readme]) | [0.5.4][jc-tag] |
+| scikit-rf | A Python package "for RF/Microwave engineering" that connects networks given by their S-parameters ([README][skrf-readme], [source][skrf-solve]) | [2.3.0][skrf-tag] |
+| QuCAT | A Python library of "standard analysis tools for superconducting electronic circuits, built around Josephson junctions" ([README][qucat-readme]) | [1.0.3][qucat-tag] |
+| scqubits | A Python library "for simulating superconducting qubits" ([README][scq-readme]) | [5.0][scq-tag] |
+| SQcircuit | A Python package for the "analysis and optimization of arbitrary superconducting quantum circuits" ([README][sqc-readme]) | [1.0.0][sqc-tag] |
+
+This page compares what each tool computes and reports, not how fast it runs.
+SCNSim 1.0 is not yet tuned for speed; that work is planned for 1.x releases
+([plan][sn-perf-plan]).
+
+## At a glance {#at-a-glance}
+
+Checked on 12 December 2026 against the versions above.
+
+| Tool | Error evidence of each solve | Derivatives | Capacitance input | Linear modes |
+| --- | --- | --- | --- | --- |
+| SCNSim | Status and backward error of every equation; typed failures name their stage ([contract][sn-frame], [failures][sn-failures]) | Jacobian, JVP and VJP, in JAX ([tests][sn-ad-tests]) | A Maxwell matrix as one component ([contract][sn-cnet]) | On every node, with a backward error for each mode ([contract][sn-modes-result]) |
+| JosephsonCircuits.jl 0.5.4 | None in the result; an unconverged solve only warns ([source][jc-nlsolve]) | None found ([dependencies][jc-deps]); sensitivity outputs "in progress" ([source][jc-sens]) | Two-terminal elements ([source][jc-netlist]) | None listed ([README][jc-readme-list]) |
+| scikit-rf 2.3.0 | None; a singular matrix falls back to least squares with a warning ([source][skrf-solve]) | None found ([dependencies][skrf-deps]) | Networks given by S-parameters | Poles of a vector-fitted model ([source][skrf-vf]) |
+| QuCAT 1.0.3 | None; a discarded mode only warns ([source][qucat-roots]) | None found ([dependencies][qucat-deps]) | Two-terminal capacitors ([source][qucat-elements]) | Roots of a characteristic polynomial ([source][qucat-roots]) |
+| scqubits 5.0 | A residual check on one eigensolver path, with a warning ([source][scq-residual]) | None found ([dependencies][scq-deps]); JAX only as an eigensolver ([source][scq-jax]) | Branch energies in YAML ([source][scq-input]) | Only for circuits without junctions ([source][scq-harmonic]) |
+| SQcircuit 1.0.0 | A basis-truncation check ([source][sqc-conv]) | PyTorch gradients of spectra and decoherence rates ([source][sqc-grad]) | Capacitors on node pairs ([source][sqc-elements]) | Harmonic modes of capacitors and linear inductors ([source][sqc-modes]) |
+
+## Every solved equation reports how well it was solved {#certificates}
+
+**What we need.** A response, a root or a mode from SCNSim feeds design
+decisions: a frequency target, an optimization, a comparison with an
+electromagnetic simulation. When a number looks wrong, we need to see whether
+each equation behind it was solved, and how closely, without running it again.
+When a calculation fails, we need to know where, as data a program can read
+rather than a line in a log.
+
+**Where existing tools stop.** None of the tools compared returns the error
+of its solves with its results:
+
+- JosephsonCircuits.jl 0.5.4 returns `NonlinearHB` and `LinearizedHB` results,
+  and neither holds a residual, a convergence flag or an iteration count
+  ([nonlinear][jc-struct-nl], [linearized][jc-struct-lin]). When its Newton
+  solve reaches the iteration limit, it prints a warning and two norms and
+  returns ([source][jc-nlsolve]); the caller then takes the last iterate as the
+  node fluxes ([source][jc-use-x]).
+- scikit-rf 2.3.0 connects networks with `numpy.linalg.solve`. If the matrix is
+  singular, it switches to a least-squares solve with a `RuntimeWarning`, and
+  the returned `Network` keeps no record of which one ran ([source][skrf-solve]).
+- QuCAT 1.0.3 polishes its polynomial roots and keeps only their values
+  ([source][qucat-polish]); a mode it discards is reported as a warning
+  ([source][qucat-roots]).
+- scqubits and SQcircuit, which solve quantized Hamiltonians, check their
+  eigensolvers in their own ways: SQcircuit's `check_convergence()` tests the
+  truncation of its basis ([source][sqc-conv]), and scqubits checks a residual
+  on its automatic sparse eigensolver path and, when the check fails, falls
+  back to a dense solve with a warning ([source][scq-residual]).
+
+A warning printed to a console is gone once the result is saved or handed to
+another program.
+
+**What SCNSim does.** Every equation SCNSim solves, inside a response, a root,
+a pole, a zero or a derivative, records a certificate: its status, its backward
+error `η` with the residual numerator and denominator it comes from, and
+whether it ran. For a solve of `A X = B`,
+`η = max|A X − B| / max(|A| |X| + |B|)` measures how far the solved equation is
+from the one given, and a solve whose `η` fails its check fails. A program that
+holds an equation without a certificate is refused when it is compiled. Results
+carry the certificates as evidence, and the evidence is the same, bit for bit,
+whether the result was computed in memory, saved in a Workspace, or read back
+with `resolve()` in a new process; `resolve()` reads the saved record and
+computes nothing.
+
+A failure raises one of five typed error categories, each with a
+machine-readable `kind`, the exact `stage` where it failed, and its evidence. A
+failed single call raises the same error in memory and in a Workspace; a sweep
+keeps a failed point as data.
+
+A backward error does not bound the error of the answer: an ill-conditioned
+problem can have a small backward error and an inaccurate answer, and SCNSim
+does not compute condition numbers ([contract][sn-no-cond]).
+
+**Evidence.**
+
+- Contract: [a certificate for every equation of a checked program][sn-frame],
+  [the same root evidence in memory, a Workspace and `resolve()`][sn-root-evidence]
+  and [five typed failure categories with `kind`, `stage` and evidence][sn-failures].
+- Documentation: [the backward error `η` and its check][sn-eta],
+  [how a Workspace stores the certificates of each solved frequency][sn-ws-direct]
+  and [`resolve()` performs no computation][sn-resolve].
+- Source: [the certificate row][sn-cert-row] and
+  [`SCNSimError` with its `stage` and `evidence`][sn-error].
+- Tests: [root evidence is identical in memory, in a Workspace, after reopening
+  and in a fresh process][sn-test-root-evidence];
+  [a failed single point raises the same typed error in both storages][sn-test-failed-point];
+  [a failed Direct solve carries the certificates of the failing
+  frequency][sn-test-failed-solve].
+
+## Derivatives come from the same checked program {#derivatives}
+
+**What we need.** Designing a circuit means asking how a response, a resonance
+or a zero moves when a capacitance or an inductance changes, and optimizing
+parameters with gradients. The derivative must come from the same model as the
+value, and a derivative that cannot be trusted must be reported, not silently
+replaced.
+
+**Where existing tools stop.** Of the tools compared, only SQcircuit
+differentiates: its PyTorch engine "allows gradient-based optimization"
+([source][sqc-engine]) and gives gradients of the eigenvalues, eigenvectors and
+decoherence rates of a quantized circuit ([source][sqc-grad]). For the
+classical network quantities SCNSim computes, the others offer none:
+
+- JosephsonCircuits.jl 0.5.4 lists no automatic-differentiation package among
+  its dependencies ([`Project.toml`][jc-deps]) and marks its sensitivity outputs
+  "(in progress)" ([source][jc-sens]).
+- scikit-rf 2.3.0 and QuCAT 1.0.3 list none either
+  ([scikit-rf][skrf-deps], [QuCAT][qucat-deps]).
+- scqubits 5.0 can use JAX as an eigensolver, but converts its output to NumPy
+  arrays ([source][scq-jax]).
+
+A gradient taken by finite differences around such a tool costs extra solves
+for every parameter, and nothing records how accurate it is.
+
+**What SCNSim does.** `run.sensitivity(...)` returns a Jacobian, a JVP (the
+derivative along one direction of the parameters) or a VJP (the derivative of
+one weighted sum of the outputs) of responses and quantities with respect to
+Plan parameters, in physical units. JAX computes them through the same program
+that computes the values, forward or reverse depending on the number of inputs
+and outputs. Each derivative equation carries its own certificate; a successful
+value does not certify a failed derivative. A derivative that is unavailable at
+a point is reported as unavailable, never replaced by zero or by finite
+differences, and the local optimizers follow the same rule. The tests check
+forward and reverse derivatives of a response element, a loaded root and
+transfer zeros against exact rational oracles.
+
+Linear modes do not offer derivatives yet: a sensitivity request for them is
+refused ([test][sn-test-modes-no-ad]).
+
+**Evidence.**
+
+- Guide: [requesting a Jacobian, a JVP and a VJP][sn-sens-guide], and
+  [an unavailable derivative is not replaced][sn-sens-unavailable].
+- Contract: [forward or reverse mode, and certificates of derivative
+  equations][sn-ad-contract].
+- Documentation: [the local optimizers never replace a failed
+  gradient][sn-no-replace].
+- Tests: [how the derivatives are checked against exact oracles][sn-ad-method]
+  and [the public derivatives of a response element, a diagonal root and
+  transfer zeros][sn-ad-tests].
+
+## Linear modes come straight from an extracted capacitance matrix {#linear-modes}
+
+**What we need.** An electrostatic simulation of a chip, such as SCGSim's
+Capacitance calculation ([SCGSim][sg-calc]), returns the capacitance matrix
+between its conductors. Together with the junction and inductor values, that
+matrix should give the circuit's bare mode frequencies and where each mode
+lives, on the named pads and couplers, for many inductance values, without
+re-entering the matrix as separate capacitors.
+
+**Where existing tools stop.** JosephsonCircuits.jl, QuCAT, scqubits and
+SQcircuit take capacitance as two-terminal elements or branches (see the
+[table](#at-a-glance)), so an extracted matrix must first be split into branch
+capacitors by hand. Their mode calculations have further limits:
+
+- QuCAT 1.0.3 finds mode frequencies as the roots of a characteristic
+  polynomial built symbolically. Its source notes that when component values
+  differ vastly or modes are too decoupled, "the symbolic calculations can yield
+  an incorrect char_poly" ([source][qucat-roots]).
+- scqubits 5.0 computes normal-mode frequencies only for circuits without
+  junctions ([source][scq-harmonic]).
+- JosephsonCircuits.jl 0.5.4 lists frequency responses and node fluxes among
+  what it computes, not modes ([README][jc-readme-list]).
+
+QuCAT, scqubits and SQcircuit also do what SCNSim does not: they quantize the
+circuit and build its Hamiltonian ([QuCAT][qucat-ham],
+[scqubits][scq-transmon], [SQcircuit][sqc-ham]), and QuCAT and scqubits
+compute Kerr couplings from it ([QuCAT][qucat-kerr], [scqubits][scq-kerr]).
+SCNSim's modes are the classical linear modes, without a quantum zero-point
+normalization.
+
+**What SCNSim does.** `components.capacitance_network(...)` adds a Maxwell
+capacitance matrix to a Plan as one component whose terminals link to named
+buses. The matrix is added as it is: no entry is clipped and no diagonal is
+rebuilt, so the network contributes exactly the electric energy `vᵀ M v / 2`.
+Junctions enter as their linear inductance, beside inductors and further
+capacitors. `LinearModesSpec()` then solves `K v = ω² C v` on every node of the
+circuit, by a Cholesky factorization of `C` and a symmetric eigensolver, with no
+regularization. Each mode has its frequency, its node-voltage shape on the
+named buses and its backward error. Zero-frequency modes are counted from the
+circuit's topology, so no threshold decides which modes are zero. A
+`ParameterSpace` sweeps the modes over inductance values; each point equals the
+single call at that point, bit for bit, and a failed point stays in the sweep
+as data.
+
+The modes cover lossless lumped circuits: a Plan with resistors or transmission
+lines is refused ([contract][sn-modes-scope]).
+
+**Evidence.**
+
+- Contract: [the capacitance network][sn-cnet],
+  [the equation and method][sn-modes-method],
+  [zero-frequency modes][sn-modes-zero] and [the result fields][sn-modes-result].
+- Guide: [binding a Maxwell matrix to Plan buses][sn-modes-guide].
+- Tests: [frequencies and shapes against a 50-digit oracle][sn-test-modes-analytic];
+  [memory and Workspace agree bit for bit][sn-test-modes-storage];
+  [a sweep through the crossing of the bare frequencies, each point equal to its
+  single call][sn-test-modes-sweep].
+
+## We control what SCNSim runs on {#stack}
+
+**What we need.** SCNSim must install into an ordinary Python environment on
+Linux, macOS and Windows, keep its certificates and derivatives inside one
+program, and change its numerical core when we need to, not when another
+project does.
+
+**Where existing tools constrain us.** Earlier development versions of SCNSim
+ran JosephsonCircuits.jl as an independent Julia backend
+([`NOTICE`][sn-notice]). That needs a Julia installation and Julia's package
+manager ([README][jc-install]). Its solves return neither error evidence nor
+derivatives ([reason 1](#certificates), [reason 2](#derivatives)), so a
+separate Julia process could not give SCNSim either of them.
+JosephsonCircuits.jl remains the tool for harmonic balance and noise in
+nonlinear circuits ([README][jc-readme]).
+
+**What SCNSim does.** SCNSim 1.0 runs JAX on the CPU inside the calling Python
+process, and external Julia execution is retired. It installs from prebuilt
+wheels for CPython 3.12 on Linux x86-64, macOS on Apple silicon and Windows
+x86-64; CI builds each wheel and runs the test suite on the installed wheel.
+The certificate pass that records every certificate uses public JAX
+interfaces only, not JAX's private internals.
+
+This control has a price today: SCNSim pins exact versions of JAX, jaxlib,
+SciPy, cmaes and threadpoolctl ([`pyproject.toml`][sn-pins]). Install it in its
+own project, as the [overview](../index.qmd#install) shows, rather than beside
+packages that need other versions of them.
+
+**Evidence.**
+
+- [`NOTICE`][sn-notice] and the runtime contract:
+  [JAX in the calling process, Julia execution retired][sn-jax-runtime].
+- [The 1.0.0a3 release and its three wheels][sn-release]. CI builds the
+  [Linux and macOS wheels][sn-ci-wheels] and the
+  [Windows wheel][sn-ci-windows], and runs the test suite with the installed
+  wheel on [Linux and macOS][sn-ci-suite] and on [Windows][sn-ci-suite-windows].
+- [The certificate pass uses public JAX interfaces only][sn-frame].
+- [The dependency pins][sn-pins].
+
+## Related pages {#related}
+
+- [Why OrcaPen][why-orcapen]: why the lab builds its own superconducting layout
+  PDK, and how it pairs with SCGSim.
+- [SCGSim documentation][scgsim-docs]: the electromagnetic simulation package
+  that extracts capacitance matrices and other quantities from layouts.
+- [SCNSim overview](../index.qmd): what SCNSim computes and how to install it.
+
+[why-orcapen]: https://github.com/NCUPHY-LTLab/orcapen-sc-pdk/blob/develop/docs/home/why-orcapen.md
+[scgsim-docs]: https://ncuphy-ltlab.github.io/scgsim/
+[sg-calc]: https://github.com/NCUPHY-LTLab/scgsim/blob/08fb69e88123f2f417052fca26c972b7f103afe4/docs/reference/supported-calculations.qmd#L17-L24
+
+[sn-jj-linear]: https://github.com/NCUPHY-LTLab/scnsim/blob/2e4d81101869d9b6724be3cee2baf1f02ef6f42f/docs/concepts/direct-and-hb-realizations.qmd#L26-L30
+[sn-readme-nonlinear]: https://github.com/NCUPHY-LTLab/scnsim/blob/2e4d81101869d9b6724be3cee2baf1f02ef6f42f/README.md?plain=1#L21
+[sn-perf-plan]: https://github.com/NCUPHY-LTLab/scnsim/issues/46
+[sn-jax-runtime]: https://github.com/NCUPHY-LTLab/scnsim/blob/2e4d81101869d9b6724be3cee2baf1f02ef6f42f/docs/v1-runtime-contract.qmd#L9-L12
+[sn-root-evidence]: https://github.com/NCUPHY-LTLab/scnsim/blob/2e4d81101869d9b6724be3cee2baf1f02ef6f42f/docs/v1-runtime-contract.qmd#L36-L46
+[sn-ad-contract]: https://github.com/NCUPHY-LTLab/scnsim/blob/2e4d81101869d9b6724be3cee2baf1f02ef6f42f/docs/v1-runtime-contract.qmd#L363-L371
+[sn-frame]: https://github.com/NCUPHY-LTLab/scnsim/blob/2e4d81101869d9b6724be3cee2baf1f02ef6f42f/docs/v1-runtime-contract.qmd#L373-L385
+[sn-failures]: https://github.com/NCUPHY-LTLab/scnsim/blob/2e4d81101869d9b6724be3cee2baf1f02ef6f42f/docs/v1-runtime-contract.qmd#L3050-L3054
+[sn-no-cond]: https://github.com/NCUPHY-LTLab/scnsim/blob/2e4d81101869d9b6724be3cee2baf1f02ef6f42f/docs/v1-runtime-contract.qmd#L3199-L3200
+[sn-eta]: https://github.com/NCUPHY-LTLab/scnsim/blob/2e4d81101869d9b6724be3cee2baf1f02ef6f42f/docs/implementation/direct-poles-zeros-and-operators.qmd#L65-L73
+[sn-ws-direct]: https://github.com/NCUPHY-LTLab/scnsim/blob/2e4d81101869d9b6724be3cee2baf1f02ef6f42f/docs/contracts/workspace-evidence-v4.qmd#L48-L75
+[sn-resolve]: https://github.com/NCUPHY-LTLab/scnsim/blob/2e4d81101869d9b6724be3cee2baf1f02ef6f42f/docs/concepts/requests-execution-and-result-ownership.qmd#L120-L130
+[sn-no-replace]: https://github.com/NCUPHY-LTLab/scnsim/blob/2e4d81101869d9b6724be3cee2baf1f02ef6f42f/docs/implementation/direct-quantities-and-optimization.qmd#L286-L289
+[sn-sens-guide]: https://github.com/NCUPHY-LTLab/scnsim/blob/2e4d81101869d9b6724be3cee2baf1f02ef6f42f/docs/guides/sensitivity.qmd#L67-L124
+[sn-sens-unavailable]: https://github.com/NCUPHY-LTLab/scnsim/blob/2e4d81101869d9b6724be3cee2baf1f02ef6f42f/docs/guides/sensitivity.qmd#L89-L91
+[sn-cnet]: https://github.com/NCUPHY-LTLab/scnsim/blob/2e4d81101869d9b6724be3cee2baf1f02ef6f42f/docs/contracts/linear-modes.qmd#L46-L74
+[sn-modes-scope]: https://github.com/NCUPHY-LTLab/scnsim/blob/2e4d81101869d9b6724be3cee2baf1f02ef6f42f/docs/contracts/linear-modes.qmd#L17-L32
+[sn-modes-method]: https://github.com/NCUPHY-LTLab/scnsim/blob/2e4d81101869d9b6724be3cee2baf1f02ef6f42f/docs/contracts/linear-modes.qmd#L86-L111
+[sn-modes-zero]: https://github.com/NCUPHY-LTLab/scnsim/blob/2e4d81101869d9b6724be3cee2baf1f02ef6f42f/docs/contracts/linear-modes.qmd#L112-L125
+[sn-modes-result]: https://github.com/NCUPHY-LTLab/scnsim/blob/2e4d81101869d9b6724be3cee2baf1f02ef6f42f/docs/contracts/linear-modes.qmd#L126-L137
+[sn-modes-guide]: https://github.com/NCUPHY-LTLab/scnsim/blob/2e4d81101869d9b6724be3cee2baf1f02ef6f42f/docs/guides/linear-modes.qmd#L14-L44
+[sn-cert-row]: https://github.com/NCUPHY-LTLab/scnsim/blob/2e4d81101869d9b6724be3cee2baf1f02ef6f42f/src/scnsim/numerics/certificate_transport.py#L529-L545
+[sn-error]: https://github.com/NCUPHY-LTLab/scnsim/blob/2e4d81101869d9b6724be3cee2baf1f02ef6f42f/src/scnsim/errors.py#L20-L88
+[sn-test-root-evidence]: https://github.com/NCUPHY-LTLab/scnsim/blob/2e4d81101869d9b6724be3cee2baf1f02ef6f42f/tests/test_storage_consistency.py#L142-L177
+[sn-test-failed-point]: https://github.com/NCUPHY-LTLab/scnsim/blob/2e4d81101869d9b6724be3cee2baf1f02ef6f42f/tests/test_storage_consistency.py#L232-L245
+[sn-test-failed-solve]: https://github.com/NCUPHY-LTLab/scnsim/blob/2e4d81101869d9b6724be3cee2baf1f02ef6f42f/tests/test_storage_consistency.py#L262-L281
+[sn-ad-method]: https://github.com/NCUPHY-LTLab/scnsim/blob/2e4d81101869d9b6724be3cee2baf1f02ef6f42f/tests/test_differentiation_rules.py#L1-L24
+[sn-ad-tests]: https://github.com/NCUPHY-LTLab/scnsim/blob/2e4d81101869d9b6724be3cee2baf1f02ef6f42f/tests/test_differentiation_rules.py#L619-L775
+[sn-test-modes-analytic]: https://github.com/NCUPHY-LTLab/scnsim/blob/2e4d81101869d9b6724be3cee2baf1f02ef6f42f/tests/test_linear_modes.py#L427-L474
+[sn-test-modes-storage]: https://github.com/NCUPHY-LTLab/scnsim/blob/2e4d81101869d9b6724be3cee2baf1f02ef6f42f/tests/test_linear_modes.py#L476-L515
+[sn-test-modes-sweep]: https://github.com/NCUPHY-LTLab/scnsim/blob/2e4d81101869d9b6724be3cee2baf1f02ef6f42f/tests/test_linear_modes.py#L517-L589
+[sn-test-modes-no-ad]: https://github.com/NCUPHY-LTLab/scnsim/blob/2e4d81101869d9b6724be3cee2baf1f02ef6f42f/tests/test_linear_modes.py#L629-L632
+[sn-notice]: https://github.com/NCUPHY-LTLab/scnsim/blob/2e4d81101869d9b6724be3cee2baf1f02ef6f42f/NOTICE#L8-L11
+[sn-pins]: https://github.com/NCUPHY-LTLab/scnsim/blob/2e4d81101869d9b6724be3cee2baf1f02ef6f42f/pyproject.toml#L13-L24
+[sn-release]: https://github.com/NCUPHY-LTLab/scnsim/releases/tag/v1.0.0a3
+[sn-ci-wheels]: https://github.com/NCUPHY-LTLab/scnsim/blob/2e4d81101869d9b6724be3cee2baf1f02ef6f42f/.github/workflows/ci.yml#L447-L458
+[sn-ci-windows]: https://github.com/NCUPHY-LTLab/scnsim/blob/2e4d81101869d9b6724be3cee2baf1f02ef6f42f/.github/workflows/ci.yml#L542-L559
+[sn-ci-suite]: https://github.com/NCUPHY-LTLab/scnsim/blob/2e4d81101869d9b6724be3cee2baf1f02ef6f42f/.github/workflows/ci.yml#L792-L798
+[sn-ci-suite-windows]: https://github.com/NCUPHY-LTLab/scnsim/blob/2e4d81101869d9b6724be3cee2baf1f02ef6f42f/.github/workflows/ci.yml#L622-L633
+
+[jc-tag]: https://github.com/kpobrien/JosephsonCircuits.jl/releases/tag/v0.5.4
+[jc-readme]: https://github.com/kpobrien/JosephsonCircuits.jl/blob/v0.5.4/README.md?plain=1#L9
+[jc-readme-list]: https://github.com/kpobrien/JosephsonCircuits.jl/blob/v0.5.4/README.md?plain=1#L13-L17
+[jc-install]: https://github.com/kpobrien/JosephsonCircuits.jl/blob/v0.5.4/README.md?plain=1#L23-L29
+[jc-deps]: https://github.com/kpobrien/JosephsonCircuits.jl/blob/v0.5.4/Project.toml#L6-L22
+[jc-struct-nl]: https://github.com/kpobrien/JosephsonCircuits.jl/blob/v0.5.4/src/hbsolve.jl#L28-L42
+[jc-struct-lin]: https://github.com/kpobrien/JosephsonCircuits.jl/blob/v0.5.4/src/hbsolve.jl#L92-L126
+[jc-netlist]: https://github.com/kpobrien/JosephsonCircuits.jl/blob/v0.5.4/src/hbsolve.jl#L192-L194
+[jc-sens]: https://github.com/kpobrien/JosephsonCircuits.jl/blob/v0.5.4/src/hbsolve.jl#L246-L257
+[jc-use-x]: https://github.com/kpobrien/JosephsonCircuits.jl/blob/v0.5.4/src/hbsolve.jl#L1705-L1709
+[jc-nlsolve]: https://github.com/kpobrien/JosephsonCircuits.jl/blob/v0.5.4/src/nlsolve.jl#L369-L377
+
+[skrf-tag]: https://github.com/scikit-rf/scikit-rf/releases/tag/v2.3.0
+[skrf-readme]: https://github.com/scikit-rf/scikit-rf/blob/v2.3.0/README.md?plain=1#L14-L15
+[skrf-solve]: https://github.com/scikit-rf/scikit-rf/blob/v2.3.0/skrf/circuit.py#L1398-L1412
+[skrf-deps]: https://github.com/scikit-rf/scikit-rf/blob/v2.3.0/pyproject.toml#L37-L42
+[skrf-vf]: https://github.com/scikit-rf/scikit-rf/blob/v2.3.0/skrf/vectorFitting.py#L72-L78
+
+[qucat-tag]: https://github.com/qucat/qucat/releases/tag/v1.0.3
+[qucat-readme]: https://github.com/qucat/qucat/blob/v1.0.3/README.md?plain=1#L6
+[qucat-deps]: https://github.com/qucat/qucat/blob/v1.0.3/setup.py#L23-L29
+[qucat-roots]: https://github.com/qucat/qucat/blob/v1.0.3/src/core.py#L237-L261
+[qucat-polish]: https://github.com/qucat/qucat/blob/v1.0.3/src/_utility.py#L36-L51
+[qucat-elements]: https://github.com/qucat/qucat/blob/v1.0.3/src/core.py#L1195-L1241
+[qucat-kerr]: https://github.com/qucat/qucat/blob/v1.0.3/src/core.py#L511-L522
+[qucat-ham]: https://github.com/qucat/qucat/blob/v1.0.3/src/core.py#L683-L742
+
+[scq-tag]: https://github.com/scqubits/scqubits/releases/tag/v5.0
+[scq-readme]: https://github.com/scqubits/scqubits/blob/v5.0/README.md?plain=1#L21
+[scq-input]: https://github.com/scqubits/scqubits/blob/v5.0/scqubits/core/circuit_internals/input.py#L1-L28
+[scq-deps]: https://github.com/scqubits/scqubits/blob/v5.0/pyproject.toml#L37-L48
+[scq-harmonic]: https://github.com/scqubits/scqubits/blob/v5.0/scqubits/core/symbolic_circuit.py#L379-L387
+[scq-jax]: https://github.com/scqubits/scqubits/blob/v5.0/scqubits/core/diag.py#L626-L723
+[scq-residual]: https://github.com/scqubits/scqubits/blob/v5.0/scqubits/core/hilbert_space.py#L434-L548
+[scq-transmon]: https://github.com/scqubits/scqubits/blob/v5.0/scqubits/core/transmon.py#L49-L57
+[scq-kerr]: https://github.com/scqubits/scqubits/blob/v5.0/scqubits/core/param_sweep.py#L1215-L1232
+
+[sqc-tag]: https://github.com/stanfordLINQS/SQcircuit/releases/tag/v1.0.0
+[sqc-readme]: https://github.com/stanfordLINQS/SQcircuit/blob/v1.0.0/README.md?plain=1#L22-L23
+[sqc-engine]: https://github.com/stanfordLINQS/SQcircuit/blob/v1.0.0/SQcircuit/settings.py#L11-L24
+[sqc-grad]: https://github.com/stanfordLINQS/SQcircuit/blob/v1.0.0/SQcircuit/circuit.py#L248-L258
+[sqc-elements]: https://github.com/stanfordLINQS/SQcircuit/blob/v1.0.0/SQcircuit/circuit.py#L276-L280
+[sqc-modes]: https://github.com/stanfordLINQS/SQcircuit/blob/v1.0.0/SQcircuit/circuit.py#L902-L939
+[sqc-conv]: https://github.com/stanfordLINQS/SQcircuit/blob/v1.0.0/SQcircuit/circuit.py#L2090-L2118
+[sqc-ham]: https://github.com/stanfordLINQS/SQcircuit/blob/v1.0.0/SQcircuit/circuit.py#L2147-L2164

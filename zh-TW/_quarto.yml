@@ -13,6 +13,7 @@ project:
   - src/scnsim/_schemas/*.json
   render:
   - index.qmd
+  - docs/why-scnsim.qmd
   - examples/README.md
   - tests/README.md
   - tests/ci.md
@@ -234,6 +235,8 @@ website:
     contents:
     - text: 總覽（Overview）
       href: index.qmd
+    - text: 為什麼自己開發 SCNSim
+      href: docs/why-scnsim.qmd
   - id: tutorial
     title: 工程教學
     style: floating

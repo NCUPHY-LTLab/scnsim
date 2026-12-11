@@ -1,0 +1,224 @@
+---
+title: "為什麼自己開發 SCNSim"
+description: "SCNSim 在超導電路網路上做到、而現有工具做不到的事，每項說法都附出處。"
+lang: zh-TW
+sidebar: overview
+---
+
+我們自己開發 SCNSim，是因為我們需要可以查核、也可以往上建構的電路網路結果。SCNSim 是實驗室一起開發的三套工具之一：[OrcaPen][why-orcapen] 是超導佈局 PDK，[SCGSim][scgsim-docs] 對它的佈局做電磁模擬並萃取電容矩陣等物理量，SCNSim 則分析這些物理量所描述的電路網路。SCNSim 1.0 分析的是線性網路：Josephson 接面以其小訊號電感進入電路（[概念][sn-jj-linear]），非線性 Josephson 電路仍在設計中（[README][sn-readme-nonlinear]）。理由有四：
+
+1. [每個求解的方程式都報告它解得多好](#certificates)。
+2. [導數出自同一個受檢查的程式](#derivatives)。
+3. [線性模態直接由萃取的電容矩陣算出](#linear-modes)。
+4. [SCNSim 執行在什麼之上，由我們掌控](#stack)。
+
+每條理由依序說明：我們需要什麼、現有工具在哪裡做不到或約束我們、SCNSim 怎麼做，以及證據。SCNSim 的原始碼連結都固定在同一個版本；其他工具則引用下列版本的原始碼，查證日期為 2026 年 12 月 12 日，之後的版本可能不同。
+
+## 比較的工具 {#tools-compared}
+
+| 工具 | 是什麼 | 查證版本 |
+| --- | --- | --- |
+| JosephsonCircuits.jl | 以 Julia 撰寫、用諧波平衡法（harmonic balance）模擬含 Josephson 接面之非線性電路的頻域模擬器（[README][jc-readme]） | [0.5.4][jc-tag] |
+| scikit-rf | 用於射頻與微波工程的 Python 套件，連接以 S 參數給定的網路（[README][skrf-readme]、[原始碼][skrf-solve]） | [2.3.0][skrf-tag] |
+| QuCAT | 提供以 Josephson 接面為核心之超導電子電路標準分析工具的 Python 函式庫（[README][qucat-readme]） | [1.0.3][qucat-tag] |
+| scqubits | 模擬超導量子位元的 Python 函式庫（[README][scq-readme]） | [5.0][scq-tag] |
+| SQcircuit | 分析並最佳化任意超導量子電路的 Python 套件（[README][sqc-readme]） | [1.0.0][sqc-tag] |
+
+本頁比較的是各工具算什麼、回報什麼，不比較執行速度。SCNSim 1.0 尚未針對速度調校，這項工作排在 1.x 版本（[計畫][sn-perf-plan]）。
+
+## 一覽 {#at-a-glance}
+
+依上列版本查證，查證日期為 2026 年 12 月 12 日。
+
+| 工具 | 每次求解的誤差證據 | 導數 | 電容輸入 | 線性模態 |
+| --- | --- | --- | --- | --- |
+| SCNSim | 每個方程式的狀態與後向誤差；有型別的失敗指出所在階段（[契約][sn-frame]、[失敗][sn-failures]） | 以 JAX 計算 Jacobian、JVP 與 VJP（[測試][sn-ad-tests]） | Maxwell 矩陣作為一個元件（[契約][sn-cnet]） | 涵蓋每個節點，每個模態附後向誤差（[契約][sn-modes-result]） |
+| JosephsonCircuits.jl 0.5.4 | 結果中沒有；求解未收斂時只發出警告（[原始碼][jc-nlsolve]） | 未發現（[相依套件][jc-deps]）；靈敏度輸出標為 in progress（[原始碼][jc-sens]） | 兩端元件（[原始碼][jc-netlist]） | 未列出（[README][jc-readme-list]） |
+| scikit-rf 2.3.0 | 沒有；矩陣奇異時改用最小平方解並發出警告（[原始碼][skrf-solve]） | 未發現（[相依套件][skrf-deps]） | 以 S 參數給定的網路 | 向量擬合模型的極點（[原始碼][skrf-vf]） |
+| QuCAT 1.0.3 | 沒有；捨棄模態時只發出警告（[原始碼][qucat-roots]） | 未發現（[相依套件][qucat-deps]） | 兩端電容（[原始碼][qucat-elements]） | 特徵多項式的根（[原始碼][qucat-roots]） |
+| scqubits 5.0 | 一條特徵值求解路徑上的殘差檢查，附警告（[原始碼][scq-residual]） | 未發現（[相依套件][scq-deps]）；JAX 只用作特徵值求解器（[原始碼][scq-jax]） | YAML 中的支路能量（[原始碼][scq-input]） | 只限不含接面的電路（[原始碼][scq-harmonic]） |
+| SQcircuit 1.0.0 | 基底截斷檢查（[原始碼][sqc-conv]） | 以 PyTorch 計算能譜與退相干率的梯度（[原始碼][sqc-grad]） | 節點對上的電容（[原始碼][sqc-elements]） | 電容與線性電感的諧振模態（[原始碼][sqc-modes]） |
+
+## 每個求解的方程式都報告它解得多好 {#certificates}
+
+**我們需要什麼。** SCNSim 算出的響應、根或模態會用在設計決策上：頻率目標、最佳化、與電磁模擬的比對。數字看起來不對時，我們要能看出背後每個方程式是否真的解出、解得多接近，而且不必重算。計算失敗時，我們要知道失敗在哪裡，而且是程式讀得到的資料，不是日誌裡的一行字。
+
+**現有工具在哪裡做不到。** 比較的工具都不會把求解誤差隨結果一起回傳：
+
+- JosephsonCircuits.jl 0.5.4 回傳 `NonlinearHB` 與 `LinearizedHB` 結果，兩者都沒有殘差、收斂旗標或迭代次數（[非線性][jc-struct-nl]、[線性化][jc-struct-lin]）。Newton 求解達到迭代上限時，它印出一則警告和兩個範數後直接返回（[原始碼][jc-nlsolve]），呼叫端接著把最後一次迭代值當成節點磁通（[原始碼][jc-use-x]）。
+- scikit-rf 2.3.0 以 `numpy.linalg.solve` 連接網路。矩陣奇異時，它改用最小平方解並發出 `RuntimeWarning`，回傳的 `Network` 不會記錄實際用了哪一種解法（[原始碼][skrf-solve]）。
+- QuCAT 1.0.3 精修多項式的根後只保留根的數值（[原始碼][qucat-polish]），捨棄的模態只以警告告知（[原始碼][qucat-roots]）。
+- scqubits 與 SQcircuit 求解的是量子化後的 Hamiltonian，各有自己的檢查方式：SQcircuit 的 `check_convergence()` 檢查基底截斷（[原始碼][sqc-conv]）；scqubits 在自動稀疏特徵值求解路徑上檢查殘差，檢查失敗時改用稠密求解並發出警告（[原始碼][scq-residual]）。
+
+印在主控台上的警告，一旦結果存檔或交給另一個程式就消失了。
+
+**SCNSim 怎麼做。** SCNSim 求解的每個方程式，不論是在響應、根、極點、零點還是導數之中，都會記錄一份證書（certificate）：它的狀態、它的後向誤差（backward error）`η` 與算出 `η` 的殘差分子和分母，以及它是否實際執行。對 `A X = B` 的求解，`η = max|A X − B| / max(|A| |X| + |B|)` 衡量解出的方程式與給定方程式相差多遠；`η` 沒有通過檢查的求解即為失敗。含有未記錄證書之方程式的程式，在編譯時就會遭拒。結果會把這些證書當成證據帶著走；不論結果是在記憶體中算出、存在 Workspace 中，還是在新的程序中以 `resolve()` 讀回，證據都逐位元相同，而 `resolve()` 只讀取存下的紀錄，不做任何計算。
+
+失敗時會拋出五種有型別的錯誤類別之一，每一種都帶有程式可讀的 `kind`、失敗所在的確切 `stage` 以及它的證據。單次呼叫失敗時，在記憶體與 Workspace 中拋出相同的錯誤；掃描則把失敗的點當成資料保留下來。
+
+後向誤差並不是答案誤差的上界：病態問題可能後向誤差很小、答案卻不準確，而 SCNSim 不計算條件數（[契約][sn-no-cond]）。
+
+**證據。**
+
+- 契約：[受檢查程式中每個方程式都有證書][sn-frame]、[記憶體、Workspace 與 `resolve()` 中的根證據相同][sn-root-evidence]，以及[五種帶有 `kind`、`stage` 與證據的有型別失敗類別][sn-failures]。
+- 文件：[後向誤差 `η` 與它的檢查][sn-eta]、[Workspace 如何儲存每個求解頻率的證書][sn-ws-direct]，以及[`resolve()` 不做任何計算][sn-resolve]。
+- 原始碼：[證書列][sn-cert-row]，以及[帶有 `stage` 與 `evidence` 的 `SCNSimError`][sn-error]。
+- 測試：[根證據在記憶體、Workspace、重新開啟後與新程序中完全相同][sn-test-root-evidence]；[單點失敗在兩種儲存方式中拋出相同的有型別錯誤][sn-test-failed-point]；[Direct 求解失敗時帶著失敗頻率的證書][sn-test-failed-solve]。
+
+## 導數出自同一個受檢查的程式 {#derivatives}
+
+**我們需要什麼。** 設計電路就是要問：電容或電感改變時，響應、共振或零點會怎麼移動，並用梯度最佳化參數。導數必須和數值出自同一個模型；不可信的導數必須回報出來，不能悄悄替換掉。
+
+**現有工具在哪裡做不到。** 比較的工具中只有 SQcircuit 能微分：它的 PyTorch 引擎可做以梯度為基礎的最佳化（[原始碼][sqc-engine]），並提供量子化電路之特徵值、特徵向量與退相干率的梯度（[原始碼][sqc-grad]）。對 SCNSim 所計算的古典網路量，其他工具都沒有提供：
+
+- JosephsonCircuits.jl 0.5.4 的相依套件中沒有自動微分套件（[`Project.toml`][jc-deps]），靈敏度輸出也標為 in progress（[原始碼][jc-sens]）。
+- scikit-rf 2.3.0 與 QuCAT 1.0.3 的相依套件中也沒有（[scikit-rf][skrf-deps]、[QuCAT][qucat-deps]）。
+- scqubits 5.0 可以用 JAX 當特徵值求解器，但會把輸出轉成 NumPy 陣列（[原始碼][scq-jax]）。
+
+在這些工具外面用有限差分求梯度，每個參數都要多做幾次求解，而且沒有任何紀錄說明梯度有多準。
+
+**SCNSim 怎麼做。** `run.sensitivity(...)` 回傳響應與物理量對 Plan 參數的 Jacobian、JVP（沿參數某一方向的導數）或 VJP（輸出某一加權和的導數），並帶有物理單位。JAX 透過計算數值的同一個程式計算這些導數，並依輸入與輸出的數量選擇前向或反向模式。每個導數方程式都帶有自己的證書；數值成功並不代表失敗的導數也通過。某一點無法取得的導數會回報為無法取得，絕不以零或有限差分替代，局部最佳化器也遵守同一規則。測試以精確的有理數基準（oracle）檢查響應元素、負載根與傳遞零點的前向與反向導數。
+
+線性模態目前還沒有導數：對它們提出靈敏度請求會遭拒（[測試][sn-test-modes-no-ad]）。
+
+**證據。**
+
+- 指南：[請求 Jacobian、JVP 與 VJP][sn-sens-guide]，以及[無法取得的導數不會被替代][sn-sens-unavailable]。
+- 契約：[前向或反向模式，以及導數方程式的證書][sn-ad-contract]。
+- 文件：[局部最佳化器絕不替代失敗的梯度][sn-no-replace]。
+- 測試：[如何以精確基準檢查導數][sn-ad-method]，以及[響應元素、對角根與傳遞零點的公開導數][sn-ad-tests]。
+
+## 線性模態直接由萃取的電容矩陣算出 {#linear-modes}
+
+**我們需要什麼。** 晶片的靜電模擬，例如 SCGSim 的電容計算（[SCGSim][sg-calc]），會回傳導體之間的電容矩陣。這個矩陣加上接面與電感的數值，應該就能算出電路的裸模態頻率，以及每個模態落在哪些具名的 pad 與 coupler 上，並能對許多電感值重複計算，而不必把矩陣拆回一顆顆電容重新輸入。
+
+**現有工具在哪裡做不到。** JosephsonCircuits.jl、QuCAT、scqubits 與 SQcircuit 都以兩端元件或支路輸入電容（見[一覽表](#at-a-glance)），所以萃取出的矩陣必須先手動拆成支路電容。它們的模態計算還有其他限制：
+
+- QuCAT 1.0.3 以符號方式建立特徵多項式，再以其根求得模態頻率。它的原始碼註明，當元件數值相差懸殊或模態過度去耦時，符號計算可能得出錯誤的特徵多項式（[原始碼][qucat-roots]）。
+- scqubits 5.0 只對不含接面的電路計算正規模態頻率（[原始碼][scq-harmonic]）。
+- JosephsonCircuits.jl 0.5.4 在 README 中列出的計算項目是頻率響應與節點磁通，沒有模態（[README][jc-readme-list]）。
+
+QuCAT、scqubits 與 SQcircuit 也做 SCNSim 不做的事：它們把電路量子化並建立 Hamiltonian（[QuCAT][qucat-ham]、[scqubits][scq-transmon]、[SQcircuit][sqc-ham]），QuCAT 與 scqubits 還由此計算 Kerr 耦合（[QuCAT][qucat-kerr]、[scqubits][scq-kerr]）。SCNSim 的模態是古典線性模態，沒有量子零點正規化。
+
+**SCNSim 怎麼做。** `components.capacitance_network(...)` 把一份 Maxwell 電容矩陣當成一個元件加進 Plan，元件的各端連到具名的 bus。矩陣原樣加入：不截斷任何項，也不重建對角項，所以這個網路貢獻的電能恰好是 `vᵀ M v / 2`。接面以其線性電感進入電路，與電感及其他電容並列。接著 `LinearModesSpec()` 在電路的每個節點上解 `K v = ω² C v`：對 `C` 做 Cholesky 分解，再用對稱特徵值求解器，不加任何正則化。每個模態都有頻率、在具名 bus 上的節點電壓形狀，以及它的後向誤差。零頻模態的數目由電路拓撲算出，所以不需要門檻來判定哪些模態為零。`ParameterSpace` 可以對電感值掃描模態；每一點都與在該點單次呼叫的結果逐位元相同，失敗的點則當成資料留在掃描中。
+
+模態只涵蓋無損的集總電路：含電阻或傳輸線的 Plan 會遭拒（[契約][sn-modes-scope]）。
+
+**證據。**
+
+- 契約：[電容網路][sn-cnet]、[方程式與方法][sn-modes-method]、[零頻模態][sn-modes-zero]，以及[結果欄位][sn-modes-result]。
+- 指南：[把 Maxwell 矩陣接到 Plan 的 bus][sn-modes-guide]。
+- 測試：[以 50 位數基準檢查頻率與形狀][sn-test-modes-analytic]；[記憶體與 Workspace 逐位元一致][sn-test-modes-storage]；[掃描通過裸頻率交叉點，每一點都等於單次呼叫][sn-test-modes-sweep]。
+
+## SCNSim 執行在什麼之上，由我們掌控 {#stack}
+
+**我們需要什麼。** SCNSim 必須能安裝在 Linux、macOS 與 Windows 的一般 Python 環境中，讓證書與導數留在同一個程式裡，並在我們需要時修改數值核心，而不是等別的專案改。
+
+**現有工具在哪裡約束我們。** SCNSim 早期的開發版本曾把 JosephsonCircuits.jl 當成獨立的 Julia 後端執行（[`NOTICE`][sn-notice]）。這需要安裝 Julia 並使用 Julia 的套件管理器（[README][jc-install]）。它的求解既不回傳誤差證據，也不提供導數（[理由 1](#certificates)、[理由 2](#derivatives)），所以另一個 Julia 程序無法提供 SCNSim 這兩者中的任何一項。對非線性電路的諧波平衡與雜訊分析，JosephsonCircuits.jl 仍是合適的工具（[README][jc-readme]）。
+
+**SCNSim 怎麼做。** SCNSim 1.0 在呼叫端的 Python 程序內以 CPU 執行 JAX，外部 Julia 執行已經停用。它以預先建置的 wheel 安裝，支援 Linux x86-64、Apple 晶片的 macOS 與 Windows x86-64 上的 CPython 3.12；CI 會建置每個 wheel，並以安裝好的 wheel 執行測試套件。記錄所有證書的證書處理流程只使用 JAX 的公開介面，不使用 JAX 的私有內部實作。
+
+這份掌控目前有其代價：SCNSim 把 JAX、jaxlib、SciPy、cmaes 與 threadpoolctl 釘在精確版本（[`pyproject.toml`][sn-pins]）。請依[總覽](../index.qmd#安裝)的做法把它裝在獨立的專案中，不要和需要這些套件其他版本的套件裝在一起。
+
+**證據。**
+
+- [`NOTICE`][sn-notice]，以及執行期契約：[在呼叫端程序內執行 JAX、停用 Julia 執行][sn-jax-runtime]。
+- [1.0.0a3 版本與它的三個 wheel][sn-release]。CI 建置 [Linux 與 macOS 的 wheel][sn-ci-wheels] 與 [Windows 的 wheel][sn-ci-windows]，並以安裝好的 wheel 在 [Linux 與 macOS][sn-ci-suite] 及 [Windows][sn-ci-suite-windows] 上執行測試套件。
+- [證書處理流程只使用 JAX 的公開介面][sn-frame]。
+- [相依套件的版本釘選][sn-pins]。
+
+## 相關頁面 {#related}
+
+- [Why OrcaPen（英文）][why-orcapen]：實驗室為什麼自己開發超導佈局 PDK，以及它如何與 SCGSim 搭配。
+- [SCGSim 文件][scgsim-docs]：從佈局萃取電容矩陣等物理量的電磁模擬套件。
+- [SCNSim 總覽](../index.qmd)：SCNSim 能計算什麼，以及如何安裝。
+
+[why-orcapen]: https://github.com/NCUPHY-LTLab/orcapen-sc-pdk/blob/develop/docs/home/why-orcapen.md
+[scgsim-docs]: https://ncuphy-ltlab.github.io/scgsim/
+[sg-calc]: https://github.com/NCUPHY-LTLab/scgsim/blob/08fb69e88123f2f417052fca26c972b7f103afe4/docs/reference/supported-calculations.qmd#L17-L24
+
+[sn-jj-linear]: https://github.com/NCUPHY-LTLab/scnsim/blob/2e4d81101869d9b6724be3cee2baf1f02ef6f42f/docs/concepts/direct-and-hb-realizations.qmd#L26-L30
+[sn-readme-nonlinear]: https://github.com/NCUPHY-LTLab/scnsim/blob/2e4d81101869d9b6724be3cee2baf1f02ef6f42f/README.md?plain=1#L21
+[sn-perf-plan]: https://github.com/NCUPHY-LTLab/scnsim/issues/46
+[sn-jax-runtime]: https://github.com/NCUPHY-LTLab/scnsim/blob/2e4d81101869d9b6724be3cee2baf1f02ef6f42f/docs/v1-runtime-contract.qmd#L9-L12
+[sn-root-evidence]: https://github.com/NCUPHY-LTLab/scnsim/blob/2e4d81101869d9b6724be3cee2baf1f02ef6f42f/docs/v1-runtime-contract.qmd#L36-L46
+[sn-ad-contract]: https://github.com/NCUPHY-LTLab/scnsim/blob/2e4d81101869d9b6724be3cee2baf1f02ef6f42f/docs/v1-runtime-contract.qmd#L363-L371
+[sn-frame]: https://github.com/NCUPHY-LTLab/scnsim/blob/2e4d81101869d9b6724be3cee2baf1f02ef6f42f/docs/v1-runtime-contract.qmd#L373-L385
+[sn-failures]: https://github.com/NCUPHY-LTLab/scnsim/blob/2e4d81101869d9b6724be3cee2baf1f02ef6f42f/docs/v1-runtime-contract.qmd#L3050-L3054
+[sn-no-cond]: https://github.com/NCUPHY-LTLab/scnsim/blob/2e4d81101869d9b6724be3cee2baf1f02ef6f42f/docs/v1-runtime-contract.qmd#L3199-L3200
+[sn-eta]: https://github.com/NCUPHY-LTLab/scnsim/blob/2e4d81101869d9b6724be3cee2baf1f02ef6f42f/docs/implementation/direct-poles-zeros-and-operators.qmd#L65-L73
+[sn-ws-direct]: https://github.com/NCUPHY-LTLab/scnsim/blob/2e4d81101869d9b6724be3cee2baf1f02ef6f42f/docs/contracts/workspace-evidence-v4.qmd#L48-L75
+[sn-resolve]: https://github.com/NCUPHY-LTLab/scnsim/blob/2e4d81101869d9b6724be3cee2baf1f02ef6f42f/docs/concepts/requests-execution-and-result-ownership.qmd#L120-L130
+[sn-no-replace]: https://github.com/NCUPHY-LTLab/scnsim/blob/2e4d81101869d9b6724be3cee2baf1f02ef6f42f/docs/implementation/direct-quantities-and-optimization.qmd#L286-L289
+[sn-sens-guide]: https://github.com/NCUPHY-LTLab/scnsim/blob/2e4d81101869d9b6724be3cee2baf1f02ef6f42f/docs/guides/sensitivity.qmd#L67-L124
+[sn-sens-unavailable]: https://github.com/NCUPHY-LTLab/scnsim/blob/2e4d81101869d9b6724be3cee2baf1f02ef6f42f/docs/guides/sensitivity.qmd#L89-L91
+[sn-cnet]: https://github.com/NCUPHY-LTLab/scnsim/blob/2e4d81101869d9b6724be3cee2baf1f02ef6f42f/docs/contracts/linear-modes.qmd#L46-L74
+[sn-modes-scope]: https://github.com/NCUPHY-LTLab/scnsim/blob/2e4d81101869d9b6724be3cee2baf1f02ef6f42f/docs/contracts/linear-modes.qmd#L17-L32
+[sn-modes-method]: https://github.com/NCUPHY-LTLab/scnsim/blob/2e4d81101869d9b6724be3cee2baf1f02ef6f42f/docs/contracts/linear-modes.qmd#L86-L111
+[sn-modes-zero]: https://github.com/NCUPHY-LTLab/scnsim/blob/2e4d81101869d9b6724be3cee2baf1f02ef6f42f/docs/contracts/linear-modes.qmd#L112-L125
+[sn-modes-result]: https://github.com/NCUPHY-LTLab/scnsim/blob/2e4d81101869d9b6724be3cee2baf1f02ef6f42f/docs/contracts/linear-modes.qmd#L126-L137
+[sn-modes-guide]: https://github.com/NCUPHY-LTLab/scnsim/blob/2e4d81101869d9b6724be3cee2baf1f02ef6f42f/docs/guides/linear-modes.qmd#L14-L44
+[sn-cert-row]: https://github.com/NCUPHY-LTLab/scnsim/blob/2e4d81101869d9b6724be3cee2baf1f02ef6f42f/src/scnsim/numerics/certificate_transport.py#L529-L545
+[sn-error]: https://github.com/NCUPHY-LTLab/scnsim/blob/2e4d81101869d9b6724be3cee2baf1f02ef6f42f/src/scnsim/errors.py#L20-L88
+[sn-test-root-evidence]: https://github.com/NCUPHY-LTLab/scnsim/blob/2e4d81101869d9b6724be3cee2baf1f02ef6f42f/tests/test_storage_consistency.py#L142-L177
+[sn-test-failed-point]: https://github.com/NCUPHY-LTLab/scnsim/blob/2e4d81101869d9b6724be3cee2baf1f02ef6f42f/tests/test_storage_consistency.py#L232-L245
+[sn-test-failed-solve]: https://github.com/NCUPHY-LTLab/scnsim/blob/2e4d81101869d9b6724be3cee2baf1f02ef6f42f/tests/test_storage_consistency.py#L262-L281
+[sn-ad-method]: https://github.com/NCUPHY-LTLab/scnsim/blob/2e4d81101869d9b6724be3cee2baf1f02ef6f42f/tests/test_differentiation_rules.py#L1-L24
+[sn-ad-tests]: https://github.com/NCUPHY-LTLab/scnsim/blob/2e4d81101869d9b6724be3cee2baf1f02ef6f42f/tests/test_differentiation_rules.py#L619-L775
+[sn-test-modes-analytic]: https://github.com/NCUPHY-LTLab/scnsim/blob/2e4d81101869d9b6724be3cee2baf1f02ef6f42f/tests/test_linear_modes.py#L427-L474
+[sn-test-modes-storage]: https://github.com/NCUPHY-LTLab/scnsim/blob/2e4d81101869d9b6724be3cee2baf1f02ef6f42f/tests/test_linear_modes.py#L476-L515
+[sn-test-modes-sweep]: https://github.com/NCUPHY-LTLab/scnsim/blob/2e4d81101869d9b6724be3cee2baf1f02ef6f42f/tests/test_linear_modes.py#L517-L589
+[sn-test-modes-no-ad]: https://github.com/NCUPHY-LTLab/scnsim/blob/2e4d81101869d9b6724be3cee2baf1f02ef6f42f/tests/test_linear_modes.py#L629-L632
+[sn-notice]: https://github.com/NCUPHY-LTLab/scnsim/blob/2e4d81101869d9b6724be3cee2baf1f02ef6f42f/NOTICE#L8-L11
+[sn-pins]: https://github.com/NCUPHY-LTLab/scnsim/blob/2e4d81101869d9b6724be3cee2baf1f02ef6f42f/pyproject.toml#L13-L24
+[sn-release]: https://github.com/NCUPHY-LTLab/scnsim/releases/tag/v1.0.0a3
+[sn-ci-wheels]: https://github.com/NCUPHY-LTLab/scnsim/blob/2e4d81101869d9b6724be3cee2baf1f02ef6f42f/.github/workflows/ci.yml#L447-L458
+[sn-ci-windows]: https://github.com/NCUPHY-LTLab/scnsim/blob/2e4d81101869d9b6724be3cee2baf1f02ef6f42f/.github/workflows/ci.yml#L542-L559
+[sn-ci-suite]: https://github.com/NCUPHY-LTLab/scnsim/blob/2e4d81101869d9b6724be3cee2baf1f02ef6f42f/.github/workflows/ci.yml#L792-L798
+[sn-ci-suite-windows]: https://github.com/NCUPHY-LTLab/scnsim/blob/2e4d81101869d9b6724be3cee2baf1f02ef6f42f/.github/workflows/ci.yml#L622-L633
+
+[jc-tag]: https://github.com/kpobrien/JosephsonCircuits.jl/releases/tag/v0.5.4
+[jc-readme]: https://github.com/kpobrien/JosephsonCircuits.jl/blob/v0.5.4/README.md?plain=1#L9
+[jc-readme-list]: https://github.com/kpobrien/JosephsonCircuits.jl/blob/v0.5.4/README.md?plain=1#L13-L17
+[jc-install]: https://github.com/kpobrien/JosephsonCircuits.jl/blob/v0.5.4/README.md?plain=1#L23-L29
+[jc-deps]: https://github.com/kpobrien/JosephsonCircuits.jl/blob/v0.5.4/Project.toml#L6-L22
+[jc-struct-nl]: https://github.com/kpobrien/JosephsonCircuits.jl/blob/v0.5.4/src/hbsolve.jl#L28-L42
+[jc-struct-lin]: https://github.com/kpobrien/JosephsonCircuits.jl/blob/v0.5.4/src/hbsolve.jl#L92-L126
+[jc-netlist]: https://github.com/kpobrien/JosephsonCircuits.jl/blob/v0.5.4/src/hbsolve.jl#L192-L194
+[jc-sens]: https://github.com/kpobrien/JosephsonCircuits.jl/blob/v0.5.4/src/hbsolve.jl#L246-L257
+[jc-use-x]: https://github.com/kpobrien/JosephsonCircuits.jl/blob/v0.5.4/src/hbsolve.jl#L1705-L1709
+[jc-nlsolve]: https://github.com/kpobrien/JosephsonCircuits.jl/blob/v0.5.4/src/nlsolve.jl#L369-L377
+
+[skrf-tag]: https://github.com/scikit-rf/scikit-rf/releases/tag/v2.3.0
+[skrf-readme]: https://github.com/scikit-rf/scikit-rf/blob/v2.3.0/README.md?plain=1#L14-L15
+[skrf-solve]: https://github.com/scikit-rf/scikit-rf/blob/v2.3.0/skrf/circuit.py#L1398-L1412
+[skrf-deps]: https://github.com/scikit-rf/scikit-rf/blob/v2.3.0/pyproject.toml#L37-L42
+[skrf-vf]: https://github.com/scikit-rf/scikit-rf/blob/v2.3.0/skrf/vectorFitting.py#L72-L78
+
+[qucat-tag]: https://github.com/qucat/qucat/releases/tag/v1.0.3
+[qucat-readme]: https://github.com/qucat/qucat/blob/v1.0.3/README.md?plain=1#L6
+[qucat-deps]: https://github.com/qucat/qucat/blob/v1.0.3/setup.py#L23-L29
+[qucat-roots]: https://github.com/qucat/qucat/blob/v1.0.3/src/core.py#L237-L261
+[qucat-polish]: https://github.com/qucat/qucat/blob/v1.0.3/src/_utility.py#L36-L51
+[qucat-elements]: https://github.com/qucat/qucat/blob/v1.0.3/src/core.py#L1195-L1241
+[qucat-kerr]: https://github.com/qucat/qucat/blob/v1.0.3/src/core.py#L511-L522
+[qucat-ham]: https://github.com/qucat/qucat/blob/v1.0.3/src/core.py#L683-L742
+
+[scq-tag]: https://github.com/scqubits/scqubits/releases/tag/v5.0
+[scq-readme]: https://github.com/scqubits/scqubits/blob/v5.0/README.md?plain=1#L21
+[scq-input]: https://github.com/scqubits/scqubits/blob/v5.0/scqubits/core/circuit_internals/input.py#L1-L28
+[scq-deps]: https://github.com/scqubits/scqubits/blob/v5.0/pyproject.toml#L37-L48
+[scq-harmonic]: https://github.com/scqubits/scqubits/blob/v5.0/scqubits/core/symbolic_circuit.py#L379-L387
+[scq-jax]: https://github.com/scqubits/scqubits/blob/v5.0/scqubits/core/diag.py#L626-L723
+[scq-residual]: https://github.com/scqubits/scqubits/blob/v5.0/scqubits/core/hilbert_space.py#L434-L548
+[scq-transmon]: https://github.com/scqubits/scqubits/blob/v5.0/scqubits/core/transmon.py#L49-L57
+[scq-kerr]: https://github.com/scqubits/scqubits/blob/v5.0/scqubits/core/param_sweep.py#L1215-L1232
+
+[sqc-tag]: https://github.com/stanfordLINQS/SQcircuit/releases/tag/v1.0.0
+[sqc-readme]: https://github.com/stanfordLINQS/SQcircuit/blob/v1.0.0/README.md?plain=1#L22-L23
+[sqc-engine]: https://github.com/stanfordLINQS/SQcircuit/blob/v1.0.0/SQcircuit/settings.py#L11-L24
+[sqc-grad]: https://github.com/stanfordLINQS/SQcircuit/blob/v1.0.0/SQcircuit/circuit.py#L248-L258
+[sqc-elements]: https://github.com/stanfordLINQS/SQcircuit/blob/v1.0.0/SQcircuit/circuit.py#L276-L280
+[sqc-modes]: https://github.com/stanfordLINQS/SQcircuit/blob/v1.0.0/SQcircuit/circuit.py#L902-L939
+[sqc-conv]: https://github.com/stanfordLINQS/SQcircuit/blob/v1.0.0/SQcircuit/circuit.py#L2090-L2118
+[sqc-ham]: https://github.com/stanfordLINQS/SQcircuit/blob/v1.0.0/SQcircuit/circuit.py#L2147-L2164
