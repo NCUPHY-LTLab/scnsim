@@ -7,7 +7,7 @@ sidebar: overview
 SCNSim is built in-house because we need circuit-network results that we can
 check and build on. It is one of three tools the lab develops together:
 [OrcaPen][why-orcapen] is the superconducting layout PDK,
-[SCGSim][scgsim-docs] simulates its layouts electromagnetically and extracts
+[SCGSim][why-scgsim] simulates its layouts electromagnetically and extracts
 quantities such as capacitance matrices, and SCNSim analyses the circuit
 network those quantities describe. SCNSim 1.0 analyses linear networks: a
 Josephson junction enters as its small-signal inductance
@@ -274,11 +274,14 @@ packages that need other versions of them.
 
 - [Why OrcaPen][why-orcapen]: why the lab builds its own superconducting layout
   PDK, and how it pairs with SCGSim.
+- [Why SCGSim][why-scgsim]: why the lab builds its own electromagnetic
+  simulation package.
 - [SCGSim documentation][scgsim-docs]: the electromagnetic simulation package
   that extracts capacitance matrices and other quantities from layouts.
 - [SCNSim overview](../index.qmd): what SCNSim computes and how to install it.
 
 [why-orcapen]: https://github.com/NCUPHY-LTLab/orcapen-sc-pdk/blob/develop/docs/home/why-orcapen.md
+[why-scgsim]: https://github.com/NCUPHY-LTLab/scgsim/blob/develop/docs/start/why-scgsim.qmd
 [scgsim-docs]: https://ncuphy-ltlab.github.io/scgsim/
 [sg-calc]: https://github.com/NCUPHY-LTLab/scgsim/blob/08fb69e88123f2f417052fca26c972b7f103afe4/docs/reference/supported-calculations.qmd#L17-L24
 

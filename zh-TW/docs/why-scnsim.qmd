@@ -5,7 +5,7 @@ lang: zh-TW
 sidebar: overview
 ---
 
-我們自己開發 SCNSim，是因為我們需要可以查核、也可以往上建構的電路網路結果。SCNSim 是實驗室一起開發的三套工具之一：[OrcaPen][why-orcapen] 是超導佈局 PDK，[SCGSim][scgsim-docs] 對它的佈局做電磁模擬並萃取電容矩陣等物理量，SCNSim 則分析這些物理量所描述的電路網路。SCNSim 1.0 分析的是線性網路：Josephson 接面以其小訊號電感進入電路（[概念][sn-jj-linear]），非線性 Josephson 電路仍在設計中（[README][sn-readme-nonlinear]）。理由有四：
+我們自己開發 SCNSim，是因為我們需要可以查核、也可以往上建構的電路網路結果。SCNSim 是實驗室一起開發的三套工具之一：[OrcaPen][why-orcapen] 是超導佈局 PDK，[SCGSim][why-scgsim] 對它的佈局做電磁模擬並萃取電容矩陣等物理量，SCNSim 則分析這些物理量所描述的電路網路。SCNSim 1.0 分析的是線性網路：Josephson 接面以其小訊號電感進入電路（[概念][sn-jj-linear]），非線性 Josephson 電路仍在設計中（[README][sn-readme-nonlinear]）。理由有四：
 
 1. [每個求解的方程式都報告它解得多好](#certificates)。
 2. [導數出自同一個受檢查的程式](#derivatives)。
@@ -130,10 +130,12 @@ QuCAT、scqubits 與 SQcircuit 也做 SCNSim 不做的事：它們把電路量�
 ## 相關頁面 {#related}
 
 - [Why OrcaPen（英文）][why-orcapen]：實驗室為什麼自己開發超導佈局 PDK，以及它如何與 SCGSim 搭配。
+- [為什麼自行開發 SCGSim][why-scgsim]：實驗室為什麼自己開發電磁模擬套件。
 - [SCGSim 文件][scgsim-docs]：從佈局萃取電容矩陣等物理量的電磁模擬套件。
 - [SCNSim 總覽](../index.qmd)：SCNSim 能計算什麼，以及如何安裝。
 
 [why-orcapen]: https://github.com/NCUPHY-LTLab/orcapen-sc-pdk/blob/develop/docs/home/why-orcapen.md
+[why-scgsim]: https://github.com/NCUPHY-LTLab/scgsim/blob/develop/zh-TW/docs/start/why-scgsim.qmd
 [scgsim-docs]: https://ncuphy-ltlab.github.io/scgsim/
 [sg-calc]: https://github.com/NCUPHY-LTLab/scgsim/blob/08fb69e88123f2f417052fca26c972b7f103afe4/docs/reference/supported-calculations.qmd#L17-L24
 
