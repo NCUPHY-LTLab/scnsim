@@ -281,7 +281,7 @@ packages that need other versions of them.
 - [SCNSim overview](../index.qmd): what SCNSim computes and how to install it.
 
 [why-orcapen]: https://github.com/NCUPHY-LTLab/orcapen-sc-pdk/blob/develop/docs/home/why-orcapen.md
-[why-scgsim]: https://github.com/NCUPHY-LTLab/scgsim/blob/develop/docs/start/why-scgsim.qmd
+[why-scgsim]: https://ncuphy-ltlab.github.io/scgsim/v3.0.0-dev/docs/start/why-scgsim.html
 [scgsim-docs]: https://ncuphy-ltlab.github.io/scgsim/
 [sg-calc]: https://github.com/NCUPHY-LTLab/scgsim/blob/08fb69e88123f2f417052fca26c972b7f103afe4/docs/reference/supported-calculations.qmd#L17-L24
 
