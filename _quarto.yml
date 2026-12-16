@@ -10,6 +10,7 @@ project:
     - src/scnsim/_schemas/identity-common.schema.json
   render:
     - index.qmd
+    - docs/why-scnsim.qmd
     - examples/README.md
     - tests/README.md
     - tests/ci.md
@@ -260,6 +261,8 @@ website:
       contents:
         - text: "Repository overview"
           href: index.qmd
+        - text: "Why SCNSim"
+          href: docs/why-scnsim.qmd
     - id: tutorial
       title: "Engineer Course"
       style: "floating"

@@ -37,6 +37,7 @@ These public source paths are known from `_quarto.yml` project.render plus READM
 - [`docs/index.qmd`](../../index.qmd)
 - [`docs/tutorials/inputs-units.qmd`](../../tutorials/inputs-units.qmd)
 - [`docs/v1-runtime-contract.qmd`](../../v1-runtime-contract.qmd)
+- [`docs/why-scnsim.qmd`](../../why-scnsim.qmd)
 - [`examples/README.md`](../../../examples/README.md)
 - [`examples/engineer/chapter-01/01-build.qmd`](../../../examples/engineer/chapter-01/01-build.qmd)
 - [`examples/engineer/chapter-01/02-diagram.qmd`](../../../examples/engineer/chapter-01/02-diagram.qmd)
@@ -104,7 +105,7 @@ These public source paths are known from `_quarto.yml` project.render plus READM
 
 ## Source provenance
 
-- `_quarto.yml` — SHA-256 `ddc6c6f3d9edb3d4bd6f305f41dc473a54fe9f454126060762972a88a5e93dde`
+- `_quarto.yml` — SHA-256 `be9997867333e2051e749a65e121adf37ed0c278215d31172e931b2136bf8a04`
 - `docs/agent-catalogue-cases.json` — SHA-256 `c146a25660e891e4dfa68c1a9cb5433980f8c3e5090bb25c73cfe1bcb503bb8c`
 - `docs/agent-usage-inventory.json` — SHA-256 `a95b63fd8736f60d92336d56b3be933d8d06d232280abce27aec5846586f885d`
 - `scripts/generate_agent_catalogue.py` — SHA-256 `efa13ef32ced0e59aa986df08af076d810f6244ae4e8e0f26be1c800a18021b0`
