@@ -87,9 +87,9 @@ Workspace 同樣必須位於儲存庫外，且為新建或空資料夾。確認�
 
 `FAILED_RUN_CAPTURE_SHA256` 是交接失敗執行擷取資料時獨立保存的 SHA-256。產生器不會從正在驗證的收據推導或猜測此信任錨點。
 
-## 電路文件
+## 輸入包
 
-`circuit_documents/` 與課程無關。裡面有三個以 JSON 寫成的電路，以及只用 NumPy 計算它們 S 矩陣的 `reference_solution.py`。格式說明見[用 JSON 描述電路](../docs/guides/circuit-documents.qmd)；`tests/test_circuit_document.py` 會比較 SCNSim 與這份參考計算。
+`input_packages/` 與課程無關。裡面有三個輸入包，每個都是一個 JSON 檔案，含有電路與要求解的頻率；另外有 `reference_solution.py`，只用 NumPy 計算它們的 S 矩陣。檢查與求解的方法見[輸入包](../docs/guides/input-packages.qmd)；`tests/test_input_package.py` 會比較 SCNSim 與這份參考計算。
 
 ## 舊章節網址導覽
 

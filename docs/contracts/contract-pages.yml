@@ -53,8 +53,8 @@
   description: "Read exact binary columns, fixed results and old-format rejection."
   topic: run
   order: 10
-- title: "Circuits as JSON"
-  path: "../guides/circuit-documents.qmd"
-  description: "Write a circuit as plain data, check it, solve it and read its S matrix."
+- title: "Input packages"
+  path: "../guides/input-packages.qmd"
+  description: "Check a circuit file from any computer, look at its size, and solve it."
   topic: run
   order: 11
