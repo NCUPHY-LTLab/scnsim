@@ -5,7 +5,7 @@ content is a circuit document (format ``scnsim.circuit``, version 1) in SI units
 it gives a result document (format ``scnsim.scattering``).
 
 ``check_input_package`` is the only way in: it returns an ``InputPackage`` that can be loaded
-and solved, or raises an ``InputPackageError`` that lists every problem. The file is treated
+and solved, or raises an ``InputPackageError`` that lists the problems. The file is treated
 as data from an untrusted source: nothing in it is run, and no name in it is used as a file,
 address or command.
 

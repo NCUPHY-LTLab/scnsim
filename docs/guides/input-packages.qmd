@@ -177,10 +177,17 @@ them on a web page, and never use one as a file name or path.
 
 ## When a package is refused
 
-`check_input_package` finds as many problems as it can in one pass, without solving the circuit
-or importing JAX. It raises one `InputPackageError` for all of them. `error.problems` lists
-them, and `error.to_dict()` returns the whole refusal as plain data for JSON. Each problem has
-four parts:
+`check_input_package` finds every problem that can be judged on its own in one pass, without
+solving the circuit or importing JAX. It raises one `InputPackageError` for all that it found.
+`error.problems` lists them, and `error.to_dict()` returns the whole refusal as plain data for
+JSON.
+
+Some checks need a whole group of values: one connected set of couplings, one line matrix, or
+the paths to ground of the whole circuit. Such a check runs once every value in the group can
+be read. Until then the file is refused for the value that cannot be read, so a corrected file
+may show another problem.
+
+Each problem has four parts:
 
 ```json
 {
@@ -307,6 +314,7 @@ positive for every set of currents. This holds when the matrix with 1 on its dia
 coefficients elsewhere has only positive eigenvalues. SCNSim never accepts an impossible set
 because of rounding, so it also refuses a possible one whose smallest eigenvalue is almost 0:
 below about 1e-15 for three inductors, or 2e-12 for 100 that are all coupled to each other.
+The order of the couplings in the file does not change the answer.
 
 ### Ports and frequencies
 

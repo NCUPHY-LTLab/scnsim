@@ -62,7 +62,7 @@ class InputPackageError(SCNSimValidationError):
     """An input package was refused. The error lists the problems found in it.
 
     ``problems`` holds at most the requested number of :class:`InputPackageProblem` entries,
-    while ``problem_count`` counts all of them. ``size`` is ``None`` when the file could not be
+    while ``problem_count`` counts all that were found. ``size`` is ``None`` when the file could not be
     read far enough to count. Use ``to_dict()`` to store the refusal.
     """
 

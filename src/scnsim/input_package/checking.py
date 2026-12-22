@@ -1,4 +1,4 @@
-"""Find every problem in a circuit document, without solving it.
+"""Find the problems of a circuit document, without solving it.
 
 The rules here are the format itself (``scnsim.circuit``, version 1): which fields exist,
 which numbers are allowed, and how nodes must connect. Physical rules that SCNSim already
@@ -6,6 +6,10 @@ owns are asked of SCNSim, so that a circuit that passes is one that SCNSim can b
 
 A problem is reported only when it is certain. When part of the wiring cannot be read, for
 example, nodes that seem unconnected are left out: they may be connected by that part.
+
+A check that needs a whole group of values runs once every value in the group can be read. The
+groups are one connected set of couplings, one line matrix, and the paths to ground. Until
+then the document is refused for the value that cannot be read.
 """
 
 from __future__ import annotations

@@ -22,8 +22,13 @@ def check_input_package(
     """Check an input package, and return it only when it has no problem.
 
     Checking neither solves the circuit nor imports JAX. A package with problems raises
-    :class:`InputPackageError`, which lists at most ``max_problems`` of them and counts all.
-    A file that cannot be read raises ``OSError``.
+    :class:`InputPackageError`, which lists at most ``max_problems`` of them and counts all that
+    were found. A file that cannot be read raises ``OSError``.
+
+    One call finds every problem that can be judged on its own. A check that needs a whole group
+    of values (one connected set of couplings, one line matrix, the paths to ground) runs once
+    every value in that group can be read. Until then the package is refused for the value that
+    cannot be read, so a corrected file may show another problem.
 
     Give ``expected_input_id`` whenever the file comes from someone else: a file with any
     other content is then refused. It is the ``input_id`` of the package that was approved.
@@ -31,6 +36,8 @@ def check_input_package(
     There is no built-in limit on size, so set two limits of your own for such a file:
 
     1. Limit the size of the file before this call, because time and memory grow with it.
+       Measure and check a finished copy that nobody else can change, because the file is
+       opened after you measured it.
     2. Compare ``package.size`` with what your machine can solve before ``package.load()``
        or ``package.solve()``. A transmission line with a billion ``sections`` takes only a
        few characters and is valid, but solving it would exhaust the memory.
