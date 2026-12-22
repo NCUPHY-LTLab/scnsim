@@ -24,8 +24,8 @@ SHA = re.compile(r"[0-9a-f]{40}\Z")
 RELEASE = re.compile(r"(?P<line>\d+\.\d+\.\d+)(?:(?P<alpha>a\d+)|(?P<beta>b\d+))?\Z")
 DEVELOPMENT = re.compile(r"(?P<line>\d+\.\d+\.\d+) dev\Z")
 DEVELOPMENT_SOURCE = re.compile(r"(?P<line>\d+\.\d+\.\d+)(?:a\d+|b\d+|\.dev\d+)?\Z")
-# The 43 unmodified files in the selected Askr v0.13.3 vendor tree.
-ASKR_SHA256 = "655c5192a7aa8091fd063c9fa59a408b2df6490f33cc7ddbe0170c5e562d6f09"
+# The 60 unmodified files in the selected Askr v0.23.1 vendor tree.
+ASKR_SHA256 = "94053c27cac6b715615b5aba735ee94a92a600238b03ef6deb803e5da49e8d93"
 RETIRED_MATH_COPY_SHA256 = "eef80d12320268417f06f8e567cedde0cd89c419ee990dc8b0623e61a58ef95c"
 
 
@@ -140,7 +140,7 @@ def _vendor_digest(root: Path) -> str:
         path.relative_to(root).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
         for path in root.rglob("*") if path.is_file()
     }
-    if len(rows) != 43:
+    if len(rows) != 60:
         raise ValueError("Pages Askr vendor does not have the reviewed file set")
     return hashlib.sha256(json.dumps(rows, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
@@ -203,7 +203,7 @@ def _prepare(source: Path, vendor: Path, catalog: dict[str, object], label: str,
     if profile.exists():
         raise ValueError("Pages render profile already exists in exported source")
     if _vendor_digest(vendor) != ASKR_SHA256:
-        raise ValueError("Pages presentation vendor differs from Askr 0.13.3")
+        raise ValueError("Pages presentation vendor differs from Askr 0.23.1")
     destination = source / "_extensions/arfiligol/askr"
     if destination.exists():
         _regular_tree(destination)
