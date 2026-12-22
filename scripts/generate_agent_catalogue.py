@@ -328,6 +328,8 @@ def generate(root, observations):
             authority = 'docs/guides/sensitivity.qmd'
         elif name == 'units':
             authority = 'docs/concepts/simulation-conventions.qmd'
+        elif name == 'circuit_document':
+            authority = 'docs/guides/circuit-documents.qmd'
         if authority is not None:
             body += '\n\n[Canonical usage and semantic authority](' + link(source, authority) + ').'
             contributors.add(authority)

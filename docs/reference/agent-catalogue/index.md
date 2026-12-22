@@ -188,6 +188,7 @@ Names come from actual `scnsim.__all__` and the builtin `components` Library, in
 - [WorkspacePlanReplacedError](api/workspaceplanreplacederror.md) — `catalogue/api/workspaceplanreplacederror`
 - [WorkspaceRecoveryRequiredError](api/workspacerecoveryrequirederror.md) — `catalogue/api/workspacerecoveryrequirederror`
 - [WorkspaceVersioningDowngradeForbidden](api/workspaceversioningdowngradeforbidden.md) — `catalogue/api/workspaceversioningdowngradeforbidden`
+- [circuit_document](api/circuit_document.md) — `catalogue/api/circuit_document`
 - [components](api/components.md) — `catalogue/api/components`
 - [configure_runtime](api/configure_runtime.md) — `catalogue/api/configure_runtime`
 - [load_q2d_rlgc](api/load_q2d_rlgc.md) — `catalogue/api/load_q2d_rlgc`
@@ -196,8 +197,8 @@ Names come from actual `scnsim.__all__` and the builtin `components` Library, in
 ## Source provenance
 
 - `docs/agent-catalogue-cases.json` — SHA-256 `c146a25660e891e4dfa68c1a9cb5433980f8c3e5090bb25c73cfe1bcb503bb8c`
-- `scripts/generate_agent_catalogue.py` — SHA-256 `efa13ef32ced0e59aa986df08af076d810f6244ae4e8e0f26be1c800a18021b0`
-- `src/scnsim/__init__.py` — SHA-256 `a104c20953147f1fae156bebbd6a8ddf00424099db83765846a4d9a569bc6698`
+- `scripts/generate_agent_catalogue.py` — SHA-256 `ac924a86addfeff794ae511540442a809421aa682149febeacb8786e411f452c`
+- `src/scnsim/__init__.py` — SHA-256 `c4b726a29ab8a8b9d688af43e634d104289fecbfd083dd660c2ece4d3e93cd54`
 - `src/scnsim/authoring/assembly.py` — SHA-256 `da95087557c8a623bbb60654957fb8b43a1d68a68f1cf2c695effe0ecee87aa2`
 - `src/scnsim/authoring/catalogs.py` — SHA-256 `e65a5d09a7d4a2a2fbd1f20e3ea65b11b0354c6ab8d5b223a153d4debda41e9e`
 - `src/scnsim/authoring/components.py` — SHA-256 `2f09f6dc8cf0d49e0fd3d4e30dd290aad7e343fcd1926f9ea0e98a772f043338`

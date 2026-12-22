@@ -102,6 +102,6 @@ This page records the declared API; it does not construct this class or execute 
 
 - `docs/agent-catalogue-cases.json` — SHA-256 `c146a25660e891e4dfa68c1a9cb5433980f8c3e5090bb25c73cfe1bcb503bb8c`
 - `docs/contracts/parameter-system.qmd` — SHA-256 `2d74cac6e9a20b81e8d04c3ca7d35b8dd20854fe068358294298a7d891d82e84`
-- `scripts/generate_agent_catalogue.py` — SHA-256 `efa13ef32ced0e59aa986df08af076d810f6244ae4e8e0f26be1c800a18021b0`
-- `src/scnsim/__init__.py` — SHA-256 `a104c20953147f1fae156bebbd6a8ddf00424099db83765846a4d9a569bc6698`
+- `scripts/generate_agent_catalogue.py` — SHA-256 `ac924a86addfeff794ae511540442a809421aa682149febeacb8786e411f452c`
+- `src/scnsim/__init__.py` — SHA-256 `c4b726a29ab8a8b9d688af43e634d104289fecbfd083dd660c2ece4d3e93cd54`
 - `src/scnsim/authoring/physical_values.py` — SHA-256 `dfc514d0054f006c5189c3697827dcd0a510c2ec7657d2dedb7427639b070e79`

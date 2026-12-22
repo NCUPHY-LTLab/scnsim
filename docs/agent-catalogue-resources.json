@@ -66,6 +66,15 @@
       "title": "BusRef public API"
     },
     {
+      "id": "catalogue/api/circuit_document",
+      "kind": "api",
+      "path": "resources/catalogue/api/circuit_document.md",
+      "source_ref": "docs/reference/agent-catalogue/api/circuit_document.md",
+      "status": "Generated current public reference; construction observations are limited to declared inputs.",
+      "summary": "Public circuit_document declaration, signature, members and responsibility.",
+      "title": "circuit_document public API"
+    },
+    {
       "id": "catalogue/api/circuitdiagramaudit",
       "kind": "api",
       "path": "resources/catalogue/api/circuitdiagramaudit.md",
