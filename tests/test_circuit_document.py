@@ -27,7 +27,8 @@ import numpy as np
 import scnsim
 from scnsim import CircuitRun, SCNSimExecutionError, SCNSimValidationError
 from scnsim.circuit_document import check, load, solve
-from scnsim.circuit_document.report import CUT_MARK, SHOWN_CHARACTERS, SHOWN_IDS
+from scnsim.circuit_document.coupled_energy import stores_positive_energy
+from scnsim.circuit_document.report import CUT_MARK, SHOWN_IDS
 from scnsim.circuit_document.solving import _result_document
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -373,9 +374,9 @@ class Checking(unittest.TestCase):
         self.assertProblems(only_coupled, ("no_path_to_ground", "/nodes", ["x", "y"]))
 
     def test_text_that_is_not_json(self):
-        nested = json.dumps(every_kind()).replace('"every kind"', "[" * 100_000 + "]" * 100_000)
+        nested = json.dumps(every_kind()).replace('"every kind"', "[" * 200_000 + "]" * 200_000)
         for text in ("", "{", "{} {}", '{"version": NaN}', '{"version": -Infinity}', b'{"name": "\xff"}',
-                     "[" * 100_000, '{"a":' * 100_000, nested):
+                     "[" * 200_000, '{"a":' * 200_000, nested):
             with self.subTest(text[:20]):
                 report = self.assertProblems(text, ("invalid_json", "", []))
                 self.assertIsNone(report.size)
@@ -398,13 +399,19 @@ class Checking(unittest.TestCase):
             with self.assertRaises(error):
                 check("{}", max_problems=limit)
 
-    def test_numbers_too_large_for_a_float(self):
+    def test_numbers_of_any_length_get_a_report(self):
         text = json.dumps(every_kind())
-        for number in ("1e999", "9" * 400, "-" + "9" * 100_000):
-            self.assertProblems(
-                text.replace('"resistance_ohm": 20', f'"resistance_ohm": {number}'),
-                ("invalid_value", "/elements/0/resistance_ohm", ["r1"]),
-            )
+        for field, path, ids in (
+            ('"resistance_ohm": 20', "/elements/0/resistance_ohm", ["r1"]),
+            ('"sections": 3', "/elements/6/sections", ["t1"]),
+            ('"coefficient": 0.2', "/couplings/0/coefficient", ["k1"]),
+        ):
+            for number in ("1e999", "9" * 400, "9" * 5000, "-" + "9" * 100_000):
+                with self.subTest(field, number=number[:6]):
+                    self.assertProblems(
+                        text.replace(field, f"{field.split(':')[0]}: {number}", 1), ("invalid_value", path, ids))
+        self.assertProblems(text.replace('"version": 1', '"version": ' + "9" * 400),
+                            ("unsupported_version", "/version", []))
 
     def test_several_problems_are_reported_together_in_document_order(self):
         document = every_kind()
@@ -419,6 +426,12 @@ class Checking(unittest.TestCase):
             ("unknown_node", "/elements/0/nodes/1", ["r1", "z"]),
             ("invalid_value", "/ports/1/reference_impedance_ohm", ["p2"]),
         )
+
+    def test_coupling_with_a_wrong_coefficient_still_counts_as_a_coupling(self):
+        document = changed(every_kind(), put(0, "couplings", 0, "coefficient"))
+        document["couplings"].append({"id": "k3", "inductors": ["l2", "l1"], "coefficient": 0.1})
+        self.assertProblems(document, ("invalid_value", "/couplings/0/coefficient", ["k1"]),
+                            ("duplicate_coupling", "/couplings/2/inductors", ["k3", "k1", "l2", "l1"]))
 
     def test_an_unreadable_list_hides_no_other_problem_and_invents_none(self):
         for field, change, path, ids in (
@@ -440,22 +453,44 @@ class Checking(unittest.TestCase):
                 self.assertEqual(report.valid, not report.problems)
                 self._assert_storable(report)
 
-    def test_long_documents_take_little_time(self):
-        """Work that grew with the square of the length would take minutes here."""
-        long_name = "a" + "\u0301\u0316" * 200_000
-        chain = every_kind()
-        chain["nodes"] += [f"n{i}" for i in range(20_000)]
-        chain["elements"] += [
-            {"id": f"e{i}", "kind": "resistor", "nodes": [f"n{i}", f"n{i + 1}"], "resistance_ohm": 1}
-            for i in range(19_999)
-        ]
+    def test_a_billion_line_sections_are_counted_and_not_allocated(self):
+        for sections in (10**9, 10**300):
+            report = self.assertProblems(changed(every_kind(), element(T, sections=sections)))
+            self.assertEqual(report.size.line_sections, sections)
+
+    def test_nasty_documents_take_time_in_proportion_to_their_length(self):
+        """Work or memory that grew with the square of the length would take minutes or gigabytes."""
+        def many_resistors(document):
+            nodes = [f"n{i}" for i in range(20_000)]
+            document["nodes"] += nodes
+            document["elements"] += [
+                {"id": f"e{i}", "kind": "resistor", "nodes": nodes[i:i + 2], "resistance_ohm": 1} for i in range(19_999)
+            ]
+            document["ports"] = [{"id": node, "node": node, "reference_impedance_ohm": 1} for node in nodes]
+
+        def coupled_chain(document):
+            document["elements"] += [
+                {"id": f"x{i}", "kind": "inductor", "nodes": ["a", "ground"], "inductance_henry": 1}
+                for i in range(20_000)
+            ]
+            document["couplings"] = [
+                {"id": f"k{i}", "inductors": [f"x{i}", f"x{i + 1}"], "coefficient": 0.4} for i in range(19_999)
+            ]
+
+        def many_bad_nodes_in_an_element_with_a_long_id(document):
+            document["elements"][T].update(id="\u0301" * 200_000, head_nodes=["?"] * 200_000)
+
         documents = {
-            "name": changed(every_kind(), put(long_name, "name")),
-            "chain": chain,
-            "frequencies": changed(every_kind(), put([1e9] * 200_000, "frequencies_hertz")),
+            "marks to sort in a name": put("a" + "\u0301\u0316" * 200_000, "name"),
+            "marks to compose in a name": put("q" + "\u0301" * 400_000, "name"),
+            "nodes and Ports in one chain": many_resistors,
+            "coupled inductors in one chain": coupled_chain,
+            "problems with a long name each": many_bad_nodes_in_an_element_with_a_long_id,
+            "frequencies": put([1e9] * 200_000, "frequencies_hertz"),
+            "objects": put([{}] * 200_000, "elements"),
         }
-        for label, document in documents.items():
-            text = json.dumps(document, ensure_ascii=False)
+        for label, change in documents.items():
+            text = json.dumps(changed(every_kind(), change), ensure_ascii=False)
             start = time.perf_counter()
             check(text)
             with self.subTest(label):
@@ -484,20 +519,99 @@ class Checking(unittest.TestCase):
             with self.subTest(code, path=path):
                 self.assertEqual(validator.is_valid(changed(every_kind(), change)), not refused)
 
+    # ---- Names and limits of the report
+
+    def test_names_are_only_labels(self):
+        """Names written as code, paths, addresses or format strings never leave the document."""
+        script = """
+import json, os, sys
+marker, documents = sys.argv[1], json.load(sys.stdin)
+reached, written, connected = [], [], []
+WRITING = os.O_WRONLY | os.O_RDWR | os.O_APPEND | os.O_CREAT | os.O_TRUNC
+
+def watch(event, arguments):
+    if marker in event or marker in repr(arguments):
+        reached.append(event)
+    if event.startswith("socket."):
+        connected.append(event)
+    if event == "open":
+        path, mode, flags = arguments
+        # The null device keeps nothing, and a number is a pipe or file that is already open.
+        writes = set(mode) & set("wax+") if isinstance(mode, str) else (flags or 0) & WRITING
+        if writes and path != os.devnull and not isinstance(path, int):
+            written.append(str(path))
+
+from scnsim.circuit_document import check, load, solve
+sys.addaudithook(watch)
+outcomes = []
+for text in documents:
+    outcomes.append(check(text).valid)
+    if outcomes[-1]:
+        load(text)
+        json.dumps(solve(text))
+seen = [list(events) for events in (reached, written, connected)]
+try:  # the watcher itself must notice a name that is used as a file
+    open(os.path.join(marker, "missing", "file"), "w")
+except OSError:
+    pass
+print(json.dumps([outcomes, *seen, len(reached), len(written)]))
+"""
+        marker = "mk7q"
+        labels = [
+            f"__import__('os').system('{marker}')", f"{{0.__class__}}%s%n{marker}", f"$(touch {marker})",
+            f"`{marker}`", f"..{marker}", f"~{marker}", f"{marker}.json", f"<img src=x onerror={marker}>",
+            f"\u202e{marker}\u202c", f"'; DROP TABLE {marker}; --", f"{marker}\u2028", f"-{marker}",
+        ]
+        addresses = [f"http://127.0.0.1:9/{marker}", f"../../{marker}", f"C:\\{marker}", f"/dev/{marker}"]
+
+        def rename(document, names):
+            """Use the names for the circuit and for every node, element, coupling and Port."""
+            names = [f"{name}{copy}" for copy in ("", 2) for name in names]
+            node_names = dict(zip(document["nodes"], names))
+            ids = dict(zip([part["id"] for part in document["elements"] + document["couplings"]], names))
+            document["name"] = names[0]
+            document["nodes"] = list(node_names.values())
+            for part in (*document["elements"], *document["couplings"]):
+                part["id"] = ids[part["id"]]
+                for field in ("nodes", "head_nodes", "tail_nodes"):
+                    if field in part:
+                        part[field] = [node_names.get(node, node) for node in part[field]]
+                if "inductors" in part:
+                    part["inductors"] = [ids[name] for name in part["inductors"]]
+            for port, name in zip(document["ports"], names):
+                port.update(id=name, node=node_names[port["node"]])
+            document["frequencies_hertz"] = [5e9]
+
+        legal = [changed(every_kind(), lambda document, shift=shift: rename(document, labels[shift:] + labels[:shift]))
+                 for shift in (0, 6)]
+        refused = [changed(every_kind(), change) for name in (*labels, *addresses) for change in (
+            put(name, "elements", R, "kind"), put(1, name), put(name, "elements", R, "nodes", 0),
+            put(name, "format"), put(name, "ports", 0, "node"))]
+        refused += [changed(every_kind(), put(name, "name")) for name in addresses]
+        answer = subprocess.run(
+            [sys.executable, "-B", "-c", script, marker],
+            input=json.dumps([json.dumps(document) for document in legal + refused]),
+            capture_output=True, text=True, check=True,
+        )
+        outcomes, reached, written, connected, *control = json.loads(answer.stdout.splitlines()[-1])
+        self.assertEqual(outcomes, [True] * len(legal) + [False] * len(refused))
+        self.assertEqual((reached, written, connected), ([], [], []))
+        self.assertEqual(control, [1, 1])
+
     def _assert_storable(self, report):
-        """A report is plain data: text everywhere, encodable, and the same after a round trip."""
+        """A report is plain data: text everywhere, encodable, bounded, and the same after a round trip."""
         data = report.to_dict()
         self.assertEqual(json.loads(json.dumps(data, ensure_ascii=False).encode("utf-8")), data)
-        for problem in report.problems:
+        self.assertEqual(json.loads(json.dumps(data)), data)
+        for problem, plain in zip(report.problems, data["problems"], strict=True):
             self.assertTrue(all(type(text) is str for text in (problem.path, problem.code, problem.message)))
             self.assertIs(type(problem.ids), list)
             self.assertTrue(all(type(name) is str for name in problem.ids))
-
-    # ---- Limits on the report
+            self.assertLessEqual(len(json.dumps(plain)), 3000)
 
     def test_problems_beyond_the_limit_are_counted_but_not_listed(self):
         document = changed(every_kind(), put([None] * 250, "frequencies_hertz"))
-        for options, listed in (({}, 100), ({"max_problems": 3}, 3), ({"max_problems": 0}, 0)):
+        for options, listed in (({}, 20), ({"max_problems": 3}, 3), ({"max_problems": 0}, 0)):
             report = check(json.dumps(document), **options)
             self.assertEqual((len(report.problems), report.problem_count, report.valid), (listed, 250, False))
             self.assertEqual(report.to_dict()["problem_count"], 250)
@@ -519,7 +633,8 @@ class Checking(unittest.TestCase):
         coupled["couplings"] = [
             {"id": f"k{i}", "inductors": [f"x{i}", f"x{i + 1}"], "coefficient": 0.9} for i in range(30)
         ]
-        report = self.assertProblems(coupled, ("unphysical_couplings", "/couplings", [f"k{i}" for i in range(20)]))
+        first_ids = [f"k{i}" for i in range(SHOWN_IDS)]
+        report = self.assertProblems(coupled, ("unphysical_couplings", "/couplings", first_ids))
         self.assertIn("30", report.problems[0].message)
 
     def test_long_text_is_cut_with_a_mark_everywhere(self):
@@ -527,16 +642,37 @@ class Checking(unittest.TestCase):
         document = changed(every_kind(), put(long, "elements", R, "nodes", 1))
         document[long] = 1
         report = check(json.dumps(document))
-        cut = "x" * (SHOWN_CHARACTERS - len(CUT_MARK)) + CUT_MARK
+        cut = report.problems[1].ids[1]
+        self.assertRegex(cut, "^x{100,}" + re.escape(CUT_MARK) + "$")
         self.assertEqual(report.problems[0].path, "/" + cut)
-        self.assertEqual(report.problems[1].ids, ["r1", cut])
         for problem in report.problems:
             self.assertIn(cut, problem.message)
-            self.assertLess(len(problem.message), 2 * SHOWN_CHARACTERS + 200)
-        longest_name = "y" * SHOWN_CHARACTERS
-        self.assertProblems(changed(every_kind(), put(longest_name, "name")))
-        self.assertProblems(changed(every_kind(), add("nodes", longest_name)),
-                            ("unconnected_node", "/nodes/3", [longest_name]))
+        # A long name is legal; only its copy in a report is short.
+        self.assertProblems(changed(every_kind(), put(long, "name")))
+
+    def test_every_problem_stays_below_3000_bytes_with_the_worst_names(self):
+        """Each code again, with every name made as long as escaped JSON can make it."""
+        for tail in ("\U0001f600", "\u7bc0", "\u0000", "\ud800", '"', "\\", "/", "~", "x"):
+            def lengthen(value):
+                if isinstance(value, list):
+                    return [lengthen(entry) for entry in value]
+                if not isinstance(value, dict):
+                    return value
+                return {
+                    key: entry + tail * 400 if isinstance(entry, str) and key in ("id", "name", "node")
+                    else [name if name == "ground" else name + tail * 400 for name in entry]
+                    if key in ("nodes", "head_nodes", "tail_nodes", "inductors")
+                    and all(isinstance(name, str) for name in entry)
+                    else lengthen(entry)
+                    for key, entry in value.items()
+                }
+
+            seen = set()
+            for code, change, *_ in ONE_PROBLEM:
+                report = check(json.dumps(lengthen(changed(every_kind(), change))), max_problems=1000)
+                self._assert_storable(report)
+                seen.update(problem.code for problem in report.problems)
+            self.assertGreaterEqual(seen, {code for code, *_ in ONE_PROBLEM} - {"unphysical_couplings", "invalid_name"})
 
     def test_half_a_surrogate_pair_is_refused_and_shown_as_its_escape(self):
         report = self.assertProblems(
@@ -546,25 +682,43 @@ class Checking(unittest.TestCase):
         self._assert_storable(report)
 
     def test_report_on_a_hostile_document_stays_small(self):
-        """100 problems of 20 names of 200 characters, each 12 bytes in escaped JSON, is the most."""
+        """The largest report: every problem lists ten names of emoji, which take 12 bytes each."""
         emoji = [chr(0x1F600 + i) for i in range(64)]
-        names = [emoji[i // 64] + emoji[i % 64] * (SHOWN_CHARACTERS - 1) for i in range(4000)]
+        names = [emoji[i // 64] + emoji[i % 64] * 14 for i in range(4000)]
         document = every_kind()
         document["nodes"] += names
         document["elements"] += [
             {"id": f"e{i}", "kind": "resistor", "nodes": [names[i], names[i + 1]], "resistance_ohm": 1}
             for i in range(3999) if (i + 1) % 25
         ]
-        largest = check(json.dumps(document))
-        self.assertEqual((len(largest.problems), largest.problem_count), (100, 160))
-        too_long = changed(document, lambda other: other.update({
-            "nodes": [name * 9 for name in names], "F" * 1_000_000: 1}))
-        for report in (largest, check(json.dumps(too_long))):
+        longer = changed(document, lambda other: other.update({
+            "nodes": [name * 900 for name in names], "F" * 1_000_000: 1}))
+        for hostile in (document, longer):
+            report = check(json.dumps(hostile))
+            self.assertEqual(len(report.problems), 20)
+            self.assertGreaterEqual(report.problem_count, 160)
             self._assert_storable(report)
-            self.assertLess(len(json.dumps(report.to_dict())), 5_000_000)
-            self.assertLess(len(json.dumps(report.to_dict(), ensure_ascii=False).encode("utf-8")), 2_000_000)
+            self.assertLess(len(json.dumps(report.to_dict())), 60_500)
 
     # ---- Loading
+
+    def test_coupling_test_agrees_with_the_full_matrix(self):
+        """Elimination in any order must reach the answer of a dense Cholesky factorisation."""
+        random = np.random.default_rng(75)
+        answers = []
+        for size, partners in ((3, 2), (6, 3), (30, 3), (60, 20), (90, 40)):
+            for _ in range(20):
+                matrix = np.eye(size)
+                chosen = np.triu(random.random((size, size)) < partners / size, 1)
+                matrix[chosen] = random.uniform(-1, 1, chosen.sum()) * random.uniform(0.3, 1.2) / partners**0.5
+                matrix = np.where(matrix == 0, matrix.T, matrix)
+                couplings = [(f"l{i}", f"l{j}", matrix[i, j]) for i, j in zip(*np.nonzero(chosen))]
+                expected = bool(np.linalg.eigvalsh(matrix)[0] > 0)
+                self.assertEqual(stores_positive_energy(couplings), expected)
+                answers.append(expected)
+        self.assertTrue(20 < sum(answers) < 80)
+        # Three inductors that repel each other equally store exactly no energy at -1/2.
+        self.assertFalse(stores_positive_energy([("a", "b", -0.5), ("b", "c", -0.5), ("a", "c", -0.5)]))
 
     def test_load_and_solve_carry_the_same_report(self):
         text = json.dumps(changed(every_kind(), put([None] * 250, "frequencies_hertz")))
@@ -575,7 +729,7 @@ class Checking(unittest.TestCase):
             self.assertIn("250 problem(s)", str(caught.exception))
 
     def test_legal_names_never_collide_inside_the_plan(self):
-        """A node, element, coupling and Port may share names, also with ids SCNSim makes itself."""
+        """A node, element and Port may share a name, also with ids that SCNSim makes itself."""
         document = every_kind()
         renamed = {"a": "element r", "b": "wire 1 r", "c": "節點 {0} \u200b", "ground": "ground"}
         document["nodes"] = [renamed[node] for node in document["nodes"]]

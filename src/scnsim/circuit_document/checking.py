@@ -11,15 +11,15 @@ example, nodes that seem unconnected are left out: they may be connected by that
 from __future__ import annotations
 
 import math
+import unicodedata
 from collections.abc import Iterable, Mapping, Sequence
 from typing import NamedTuple
 
-import numpy as np
-
 from ..authoring.physical_values import identifier
+from .coupled_energy import stores_positive_energy
 from .line_matrices import LINE_MATRICES, matrix_refusals
 from .parsing import JsonObject, NotJson, parse_json
-from .report import SHOWN_CHARACTERS, CircuitReport, CircuitSize, ProblemLog, pointer, quoted
+from .report import CircuitReport, CircuitSize, ProblemLog
 
 FORMAT = "scnsim.circuit"
 VERSION = 1
@@ -47,22 +47,21 @@ _ELEMENT_FIELDS = {
 _COUPLING_FIELDS = ("id", "inductors", "coefficient")
 _PORT_FIELDS = ("id", "node", "reference_impedance_ohm")
 
-# Unicode normalisation takes quadratic time on some texts, so names need a limit. With this
-# one, a report always shows an allowed name whole.
-_LONGEST_NAME = SHOWN_CHARACTERS
 
-# Testing n coupled inductors needs an n by n matrix, however short the text is. A larger
-# group is left to the solver, which makes the same test.
-_LARGEST_TESTED_GROUP = 2000
-
-
-def check(text: str | bytes, *, max_problems: int = 100) -> CircuitReport:
+def check(text: str | bytes, *, max_problems: int = 20) -> CircuitReport:
     """Find every problem in the JSON text of a circuit document.
 
-    The report lists at most ``max_problems`` problems and counts all of them. Checking
-    neither solves the circuit nor imports JAX. The time it takes grows with the length of
-    the text, so limit that length before calling. A valid document can still fail to
-    solve, for example when its values are too extreme for the solver.
+    The text may come from anyone. Checking treats it as data only: it does not solve the
+    circuit, import JAX, or open anything the text names. The report lists at most
+    ``max_problems`` problems and counts all of them, and each takes at most 3,000 bytes as
+    JSON.
+
+    There is no limit on size, so the caller sets two. Limit the length of the text before
+    this call, because time and memory grow with it. Compare ``report.size`` with what your
+    machine can solve before ``load`` or ``solve``: a transmission line with a billion
+    ``sections`` takes only a few characters and is valid, but solving it would exhaust the
+    memory. A valid document can also fail to solve, for example when its values are too
+    extreme for the solver.
     """
     if isinstance(max_problems, bool) or not isinstance(max_problems, int):
         raise TypeError("max_problems must be an integer")
@@ -71,7 +70,7 @@ def check(text: str | bytes, *, max_problems: int = 100) -> CircuitReport:
     return read_circuit(text, max_problems)[0]
 
 
-def read_circuit(text: str | bytes, max_problems: int = 100) -> tuple[CircuitReport, JsonObject | None]:
+def read_circuit(text: str | bytes, max_problems: int = 20) -> tuple[CircuitReport, JsonObject | None]:
     """Return the report of ``check`` together with the parsed document, if it is valid."""
     log = ProblemLog(max_problems)
     try:
@@ -166,10 +165,10 @@ class _CircuitCheck:
             if not self._is_text(node, path, ()):
                 continue
             if node == GROUND:
-                self.log.add(path, "reserved_name", f"'{GROUND}' always exists and is not listed", [node])
+                self.log.add(path, "reserved_name", f"'{GROUND}' always exists and is not listed", ids=[node])
                 continue
             if node in self.nodes:
-                self.log.add(path, "duplicate_id", f"node {quoted(node)} is listed twice", [node])
+                self.log.add(path, "duplicate_id", "node {} is listed twice", node, ids=[node])
                 continue
             self._check_name(node, path)
             # A badly named node is still a listed node, so uses of it are not unknown.
@@ -181,7 +180,7 @@ class _CircuitCheck:
             return
         for node, index in self.nodes.items():
             if node not in self.joined:
-                self.log.add(f"/nodes/{index}", "unconnected_node", f"no element uses node {quoted(node)}", [node])
+                self.log.add(f"/nodes/{index}", "unconnected_node", "no element uses node {}", node, ids=[node])
         if not self.wiring_known:
             return
         for group in _connected_groups(self.joined):
@@ -190,7 +189,7 @@ class _CircuitCheck:
             self.log.add(
                 "/nodes", "no_path_to_ground",
                 f"{len(group)} node(s) have no path to ground through elements; a coupling alone does not count",
-                sorted(group, key=self.nodes.__getitem__),
+                ids=sorted(group, key=self.nodes.__getitem__),
             )
 
     def _terminals(self, element: JsonObject, field: str, path: str, owner: Sequence[str]) -> list[str] | None:
@@ -218,8 +217,10 @@ class _CircuitCheck:
         # Without the node list, every node would look unknown.
         if not self.nodes_read:
             return
-        user = quoted(owner[0]) if owner else "this"
-        self.log.add(path, "unknown_node", f"{user} refers to node {quoted(node)}, which is not listed", [*owner, node])
+        self.log.add(
+            path, "unknown_node", ("{} refers to " if owner else "") + "node {}, which is not listed",
+            *owner, node, ids=[*owner, node],
+        )
 
     def _join(self, first: str, others: Iterable[str]) -> None:
         for other in others:
@@ -255,7 +256,7 @@ class _CircuitCheck:
             return None
         self._is_new_id(element, path, taken=(self.kinds,))
         if "kind" not in element:
-            self.log.add(f"{path}/kind", "missing_field", "field 'kind' is required", owner)
+            self.log.add(f"{path}/kind", "missing_field", "field 'kind' is required", ids=owner)
             return None
         kind = element["kind"]
         if self._is_text(kind, f"{path}/kind", owner):
@@ -263,7 +264,7 @@ class _CircuitCheck:
                 return kind
             self.log.add(
                 f"{path}/kind", "unknown_kind",
-                f"{quoted(kind)} is not one of {', '.join(_ELEMENT_FIELDS)}", owner,
+                f"{{}} is not one of {', '.join(_ELEMENT_FIELDS)}", kind, ids=owner,
             )
         return None
 
@@ -278,10 +279,10 @@ class _CircuitCheck:
 
     def _join_two_terminals(self, nodes: list[str], path: str, owner: Sequence[str]) -> None:
         if len(nodes) != 2:
-            self.log.add(path, "wrong_shape", f"expected 2 nodes, not {len(nodes)}", owner)
+            self.log.add(path, "wrong_shape", f"expected 2 nodes, not {len(nodes)}", ids=owner)
         elif nodes[0] == nodes[1]:
             self.log.add(
-                path, "shorted_element", f"both terminals are on node {quoted(nodes[0])}", [*owner, nodes[0]]
+                path, "shorted_element", "both terminals are on node {}", nodes[0], ids=[*owner, nodes[0]]
             )
         else:
             self._join(nodes[0], nodes[1:])
@@ -299,7 +300,7 @@ class _CircuitCheck:
         square = [self._is_matrix(line, field, path, owner, conductors) for field in LINE_MATRICES]
         if all(square):
             for field, reason in matrix_refusals({name: line[name] for name in LINE_MATRICES}).items():
-                self.log.add(f"{path}/{field}", "invalid_value", f"SCNSim refuses this matrix: {reason}", owner)
+                self.log.add(f"{path}/{field}", "invalid_value", f"SCNSim refuses this matrix: {reason}", ids=owner)
 
     def _conductor_count(self, line: JsonObject, path: str, owner: Sequence[str]) -> int | None:
         """Return how many conductors both ends of the line list, or None when they do not agree."""
@@ -307,12 +308,12 @@ class _CircuitCheck:
         if not isinstance(heads, list) or not isinstance(tails, list):
             return None
         if not heads:
-            self.log.add(f"{path}/head_nodes", "wrong_shape", "a line needs at least one conductor", owner)
+            self.log.add(f"{path}/head_nodes", "wrong_shape", "a line needs at least one conductor", ids=owner)
             return None
         if len(heads) != len(tails):
             self.log.add(
                 f"{path}/tail_nodes", "wrong_shape",
-                f"expected {len(heads)} node(s) as in head_nodes, not {len(tails)}", owner,
+                f"expected {len(heads)} node(s) as in head_nodes, not {len(tails)}", ids=owner,
             )
             return None
         return len(heads)
@@ -321,7 +322,7 @@ class _CircuitCheck:
         if not self._check_positive(line, "sections", path, owner):
             return
         if line["sections"] != int(line["sections"]):
-            self.log.add(f"{path}/sections", "invalid_value", "expected a whole number", owner)
+            self.log.add(f"{path}/sections", "invalid_value", "expected a whole number", ids=owner)
             return
         self.line_sections += int(line["sections"])
 
@@ -333,7 +334,7 @@ class _CircuitCheck:
         if count is not None and count < 2:
             self.log.add(
                 f"{path}/nodes", "wrong_shape",
-                f"expected 2 or more nodes, not {count}; one capacitance to ground is a capacitor", owner,
+                f"expected 2 or more nodes, not {count}; one capacitance to ground is a capacitor", ids=owner,
             )
             count = None
         self._is_matrix(network, "maxwell_capacitance_farad", path, owner, count)
@@ -341,13 +342,12 @@ class _CircuitCheck:
     # ---- Couplings
 
     def _check_couplings(self, couplings: list | None) -> None:
-        coupled: dict[frozenset[str], _Coupling] = {}
-        all_known = True
+        readable: list[_Coupling] = []
+        coupled_by: dict[frozenset[str], tuple[str, ...]] = {}
         for index, coupling in enumerate(couplings or ()):
             path = f"/couplings/{index}"
             owner = _owner(coupling)
             if not self._is_object(coupling, path, owner):
-                all_known = False
                 continue
             if self._is_new_id(coupling, path, taken=(self.kinds, self.coupling_ids)):
                 self.coupling_ids.add(coupling["id"])
@@ -355,22 +355,19 @@ class _CircuitCheck:
             inductors = self._coupled_inductors(coupling, path, owner)
             coefficient_valid = self._check_coefficient(coupling, path, owner)
             if inductors is None:
-                all_known = False
                 continue
-            earlier = coupled.get(frozenset(inductors))
-            if earlier is not None:
+            pair = frozenset(inductors)
+            if pair in coupled_by:
                 self.log.add(
-                    f"{path}/inductors", "duplicate_coupling",
-                    f"{quoted(inductors[0])} and {quoted(inductors[1])} are already coupled",
-                    [*owner, *earlier.owner, *inductors],
+                    f"{path}/inductors", "duplicate_coupling", "{} and {} are already coupled", *inductors,
+                    ids=[*owner, *coupled_by[pair], *inductors],
                 )
-                all_known = False
-            elif coefficient_valid:
-                coupled[frozenset(inductors)] = _Coupling(owner, inductors, coupling["coefficient"])
-            else:
-                all_known = False
-        if all_known:
-            self._check_stored_energy(list(coupled.values()))
+                continue
+            coupled_by[pair] = owner
+            if coefficient_valid:
+                readable.append(_Coupling(owner, inductors, coupling["coefficient"]))
+        if couplings and len(readable) == len(couplings):
+            self._check_stored_energy(readable)
 
     def _coupled_inductors(
         self, coupling: JsonObject, path: str, owner: Sequence[str]
@@ -380,7 +377,7 @@ class _CircuitCheck:
         if names is None:
             return None
         if len(names) != 2:
-            self.log.add(f"{path}/inductors", "wrong_shape", f"expected 2 inductors, not {len(names)}", owner)
+            self.log.add(f"{path}/inductors", "wrong_shape", f"expected 2 inductors, not {len(names)}", ids=owner)
             return None
         # Every entry is checked, so that both of two wrong names are reported.
         if not all([self._is_inductor(name, f"{path}/inductors/{index}", owner) for index, name in enumerate(names)]):
@@ -388,7 +385,7 @@ class _CircuitCheck:
         if names[0] == names[1]:
             self.log.add(
                 f"{path}/inductors/1", "unknown_inductor",
-                f"{quoted(names[1])} cannot be coupled to itself; name another inductor", [*owner, names[1]],
+                "{} cannot be coupled to itself; name another inductor", names[1], ids=[*owner, names[1]],
             )
             return None
         return names[0], names[1]
@@ -397,12 +394,12 @@ class _CircuitCheck:
         if not self._is_text(name, path, owner) or not self.elements_read:
             return False
         if name not in self.kinds:
-            self.log.add(path, "unknown_inductor", f"no element is called {quoted(name)}", [*owner, name])
+            self.log.add(path, "unknown_inductor", "no element is called {}", name, ids=[*owner, name])
             return False
         kind = self.kinds[name]
         # An element whose kind could not be read may be meant as an inductor.
         if kind not in ("inductor", None):
-            self.log.add(path, "unknown_inductor", f"{quoted(name)} is a {kind}, not an inductor", [*owner, name])
+            self.log.add(path, "unknown_inductor", f"{{}} is a {kind}, not an inductor", name, ids=[*owner, name])
         return kind == "inductor"
 
     def _check_coefficient(self, coupling: JsonObject, path: str, owner: Sequence[str]) -> bool:
@@ -411,7 +408,7 @@ class _CircuitCheck:
         if -1 < coupling["coefficient"] < 1 and coupling["coefficient"] != 0:
             return True
         self.log.add(
-            f"{path}/coefficient", "invalid_value", "expected a number between -1 and 1 that is not 0", owner
+            f"{path}/coefficient", "invalid_value", "expected a number between -1 and 1 that is not 0", ids=owner
         )
         return False
 
@@ -428,13 +425,13 @@ class _CircuitCheck:
         for coupling in couplings:
             couplings_in[group_of[coupling.inductors[0]]].append(coupling)
         for group, members in zip(groups, couplings_in):
-            if len(group) > _LARGEST_TESTED_GROUP or _stores_positive_energy(group, members):
+            if stores_positive_energy((*coupling.inductors, coupling.coefficient) for coupling in members):
                 continue
             self.log.add(
                 "/couplings", "unphysical_couplings",
                 f"the {len(members)} coupling(s) among {len(group)} inductors together allow stored energy "
                 "that is not positive; no such set of inductors exists",
-                [name for coupling in members for name in coupling.owner],
+                ids=[name for coupling in members for name in coupling.owner],
             )
 
     # ---- Ports and frequencies
@@ -465,14 +462,15 @@ class _CircuitCheck:
         node = port["node"]
         if node == GROUND:
             self.log.add(
-                f"{path}/node", "unknown_node", f"a Port cannot be on '{GROUND}'; name a listed node", [*owner, node]
+                f"{path}/node", "unknown_node", f"a Port cannot be on '{GROUND}'; name a listed node",
+                ids=[*owner, node],
             )
         elif node not in self.nodes:
             self._add_unknown_node(node, f"{path}/node", owner)
         elif node in port_at:
             self.log.add(
-                f"{path}/node", "shared_port_node", f"node {quoted(node)} already has a Port",
-                [*port_at[node], *owner, node],
+                f"{path}/node", "shared_port_node", "node {} already has a Port", node,
+                ids=[*port_at[node], *owner, node],
             )
         else:
             port_at[node] = owner
@@ -491,21 +489,19 @@ class _CircuitCheck:
             self._add_wrong_type(value, "an object", path, owner)
             return False
         for field in value.repeated:
-            self.log.add(
-                f"{path}/{pointer(field)}", "invalid_json", f"field {quoted(field)} is written more than once", owner
-            )
+            self.log.add(path, "invalid_json", "field {} is written more than once", field, ids=owner, field=field)
         return not value.repeated
 
     def _check_fields(self, value: JsonObject, required: Sequence[str], path: str, owner: Sequence[str]) -> None:
         for field in value:
             if field not in required:
                 self.log.add(
-                    f"{path}/{pointer(field)}", "unknown_field",
-                    f"field {quoted(field)} does not belong here in version {VERSION}", owner,
+                    path, "unknown_field", f"field {{}} does not belong here in version {VERSION}", field,
+                    ids=owner, field=field,
                 )
         for field in required:
             if field not in value:
-                self.log.add(f"{path}/{field}", "missing_field", f"field '{field}' is required", owner)
+                self.log.add(f"{path}/{field}", "missing_field", f"field '{field}' is required", ids=owner)
 
     def _list(self, holder: JsonObject, field: str, path: str, owner: Sequence[str]) -> list | None:
         """Return a field that must be a list; a missing one is already reported."""
@@ -525,14 +521,14 @@ class _CircuitCheck:
         """Apply SCNSim's rule for identifiers, refusing what SCNSim would silently change."""
         fault = _name_fault(name)
         if fault is not None:
-            self.log.add(path, "invalid_name", f"{quoted(name)} {fault}", [name])
+            self.log.add(path, "invalid_name", f"{{}} {fault}", name, ids=[name])
 
     def _is_new_id(self, holder: JsonObject, path: str, taken: Iterable[Iterable[str]]) -> bool:
         if "id" not in holder or not self._is_text(holder["id"], f"{path}/id", ()):
             return False
         name = holder["id"]
         if any(name in names for names in taken):
-            self.log.add(f"{path}/id", "duplicate_id", f"id {quoted(name)} is used twice", [name])
+            self.log.add(f"{path}/id", "duplicate_id", "id {} is used twice", name, ids=[name])
             return False
         self._check_name(name, f"{path}/id")
         return True
@@ -556,10 +552,10 @@ class _CircuitCheck:
         if not _is_number(value):
             self._add_wrong_type(value, "a number", path, owner)
         elif not math.isfinite(value):
-            self.log.add(path, "invalid_value", "the number is too large", owner)
+            self.log.add(path, "invalid_value", "the number is too large", ids=owner)
         elif value < 0 or (value == 0 and not zero_allowed):
             expected = "0 or a positive number" if zero_allowed else "a number greater than 0"
-            self.log.add(path, "invalid_value", f"expected {expected}", owner)
+            self.log.add(path, "invalid_value", f"expected {expected}", ids=owner)
         else:
             return True
         return False
@@ -577,7 +573,7 @@ class _CircuitCheck:
         place = f"{path}/{field}"
         expected = len(rows) if size is None else size
         if len(rows) != expected or any(not isinstance(row, list) or len(row) != expected for row in rows):
-            self.log.add(place, "wrong_shape", f"expected a {expected} by {expected} list of rows", owner)
+            self.log.add(place, "wrong_shape", f"expected a {expected} by {expected} list of rows", ids=owner)
             return False
         entries_valid = True
         for i, row in enumerate(rows):
@@ -586,7 +582,7 @@ class _CircuitCheck:
                     self._add_wrong_type(value, "a number", f"{place}/{i}/{j}", owner)
                     entries_valid = False
                 elif not math.isfinite(value):
-                    self.log.add(f"{place}/{i}/{j}", "invalid_value", "the number is too large", owner)
+                    self.log.add(f"{place}/{i}/{j}", "invalid_value", "the number is too large", ids=owner)
                     entries_valid = False
         if not entries_valid:
             return False
@@ -595,13 +591,13 @@ class _CircuitCheck:
                 if row[j] != rows[j][i]:
                     self.log.add(
                         place, "not_symmetric",
-                        f"row {i}, column {j} differs from row {j}, column {i}, counting from 0", owner,
+                        f"row {i}, column {j} differs from row {j}, column {i}, counting from 0", ids=owner,
                     )
                     return False
         return size is not None
 
     def _add_wrong_type(self, value: object, expected: str, path: str, owner: Sequence[str]) -> None:
-        self.log.add(path, "wrong_type", f"expected {expected}, not {_json_type(value)}", owner)
+        self.log.add(path, "wrong_type", f"expected {expected}, not {_json_type(value)}", ids=owner)
 
 
 def _owner(entry: object) -> tuple[str, ...]:
@@ -627,33 +623,20 @@ def _connected_groups(joined: Mapping[str, Sequence[str]]) -> list[list[str]]:
     return groups
 
 
-def _stores_positive_energy(inductors: Sequence[str], couplings: Iterable[_Coupling]) -> bool:
-    """Apply the solver's own test to the coupling matrix: whether its Cholesky factor exists."""
-    place = {name: index for index, name in enumerate(inductors)}
-    matrix = np.eye(len(inductors))
-    for coupling in couplings:
-        row, column = (place[name] for name in coupling.inductors)
-        matrix[row, column] = matrix[column, row] = coupling.coefficient
-    try:
-        np.linalg.cholesky(matrix)
-    except np.linalg.LinAlgError:
-        return False
-    return True
-
-
 def _name_fault(name: str) -> str | None:
     """Say what is wrong with a name, or None when SCNSim takes it exactly as written."""
-    if len(name) > _LONGEST_NAME:
-        return f"is longer than {_LONGEST_NAME} characters"
+    # SCNSim normalises names, so two spellings could become one id. This test comes first
+    # because it takes linear time, while normalising a badly ordered text takes quadratic time.
+    if not unicodedata.is_normalized("NFC", name):
+        return "is not in Unicode normal form NFC"
     try:
-        accepted = identifier(name, field="name")
+        identifier(name, field="name")
         name.encode("utf-8")
     except UnicodeEncodeError:
         return "holds half of a surrogate pair, which is not text"
     except ValueError:
         return "is empty or holds a control character, '/' or '\\'"
-    # SCNSim would normalise the name, so two different spellings could become one id.
-    return None if accepted == name else "is not in Unicode normal form NFC"
+    return None
 
 
 def _is_number(value: object) -> bool:

@@ -95,9 +95,8 @@
   "$defs": {
     "name": {
       "type": "string",
-      "description": "Text of 1 to 200 characters in Unicode normal form NFC, without control characters, '/' or '\\'.",
+      "description": "Nonempty text in Unicode normal form NFC, without control characters, '/' or '\\'.",
       "minLength": 1,
-      "maxLength": 200,
       "not": {
         "pattern": "[\\u0000-\\u001f\\u007f/\\\\]"
       }

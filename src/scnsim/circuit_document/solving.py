@@ -35,6 +35,9 @@ _STAGE = "circuit_document"
 def load(text: str | bytes) -> tuple[CircuitPlan, DirectSolveSpec]:
     """Build the Plan and the frequency request that a circuit document describes.
 
+    There is no limit on size. For a document from someone else, first compare the ``size``
+    that ``check`` reports with your own limits.
+
     A document with problems raises ``SCNSimValidationError``. Its ``evidence["report"]``
     is the :class:`CircuitReport` that ``check`` returns for the same text.
     """
@@ -47,7 +50,13 @@ def solve(text: str | bytes) -> dict[str, object]:
     The result is plain data for ``json.dumps``, in the format ``scnsim.scattering``
     version 1. It names the Ports in the order of the circuit document. A document with
     problems raises the error of :func:`load`, and a failed solution raises another
-    ``SCNSimError``; neither returns a partial result.
+    ``SCNSimError``; neither returns a partial result. Solving writes no file and opens no
+    network connection.
+
+    There is no limit on size, and a document of a few hundred characters can ask for more
+    memory than any machine has, for example with a transmission line of a billion
+    ``sections``. For a document from someone else, first compare the ``size`` that ``check``
+    reports with your own limits.
     """
     document = _valid_document(text)
     plan, request = _build(document)
@@ -80,8 +89,8 @@ class _PlanBuilder:
     """Add every part of one valid document to a new Plan.
 
     The ids of wires, elements and couplings share one namespace in a Plan. Each id made
-    here starts with a different word followed by the document's own id, so no two
-    documents names can collide.
+    here starts with a word for its kind followed by the document's own id, so no two
+    names of a document can collide.
     """
 
     def __init__(self, document: JsonObject) -> None:

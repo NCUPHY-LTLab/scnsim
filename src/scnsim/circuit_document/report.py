@@ -1,16 +1,22 @@
 """What ``check`` reports, and the limits that keep a report small enough to store.
 
-A document can come from anyone, so a report never grows with it: the number of problems,
-the ids in one problem and every piece of quoted document text are all limited here.
+A document can come from anyone, so a report must not grow with it. One problem, written by
+``json.dumps`` with its default escapes, never takes more than 3,000 bytes: the number of ids
+and the encoded size of every piece of quoted document text are limited here.
 """
 
 from __future__ import annotations
 
+import json
+from bisect import bisect_right
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass
+from itertools import accumulate
 
-SHOWN_CHARACTERS = 200
-SHOWN_IDS = 20
+SHOWN_IDS = 10
+# The size of one quoted text in escaped JSON, where an emoji takes 12 bytes. A problem quotes
+# at most 13 texts (10 ids, 2 in the message, 1 in the path) beside about 500 bytes of its own.
+SHOWN_BYTES = 180
 CUT_MARK = "…[shortened]"
 
 
@@ -21,6 +27,9 @@ class CircuitProblem:
     ``path`` is a JSON Pointer to the place, ``code`` a fixed word for the kind of problem,
     ``message`` an explanation for a person, and ``ids`` the nodes, elements, couplings or
     Ports involved. The wording of ``message`` may change between SCNSim versions.
+
+    Names are quoted as the document wrote them. They may hold quotation marks, HTML or
+    characters that change the direction of text, so escape them before showing them.
     """
 
     path: str
@@ -72,11 +81,22 @@ class ProblemLog:
         self.count = 0
         self.kept: list[CircuitProblem] = []
 
-    def add(self, path: str, code: str, message: str, ids: Sequence[str] = ()) -> None:
-        """Record one problem; quoted text in ``path`` and ``message`` is already shortened."""
+    def add(
+        self, path: str, code: str, message: str, *quotes: str, ids: Sequence[str] = (), field: str | None = None
+    ) -> None:
+        """Record one problem.
+
+        ``quotes`` are texts from the document that replace each ``{}`` in the message, and
+        ``field`` is a field name from the document that ends the path. They are shortened
+        only for a problem that is kept, so that millions of problems stay cheap to count.
+        """
         self.count += 1
         if len(self.kept) >= self.max_problems:
             return
+        if quotes:
+            message = message.format(*(f"'{shown(text)}'" for text in quotes))
+        if field is not None:
+            path = f"{path}/{shown(_pointer_step(field))}"
         if len(ids) > SHOWN_IDS:
             message = f"{message} (ids lists the first {SHOWN_IDS} of {len(ids)})"
         self.kept.append(CircuitProblem(path, code, message, [shown(name) for name in ids[:SHOWN_IDS]]))
@@ -87,20 +107,23 @@ class ProblemLog:
 
 
 def shown(text: str) -> str:
-    """Return document text fit for a report: UTF-8 encodable, at most 200 characters."""
-    # Cutting before escaping bounds the work. A lone surrogate has no UTF-8 encoding, so it
-    # is shown as its escape, such as \ud800.
-    text = text[: SHOWN_CHARACTERS + 1].encode("utf-8", "backslashreplace").decode("utf-8")
-    if len(text) <= SHOWN_CHARACTERS:
-        return text
-    return text[: SHOWN_CHARACTERS - len(CUT_MARK)] + CUT_MARK
+    """Return document text fit for a report: always encodable, and cut when it is long."""
+    # Every character takes at least one byte, so the rest cannot fit and need not be read.
+    # A lone surrogate has no UTF-8 encoding, so it is shown as its escape, such as \ud800.
+    characters = [
+        character.encode("utf-8", "backslashreplace").decode("utf-8") for character in text[: SHOWN_BYTES + 1]
+    ]
+    sizes = list(accumulate(_encoded_size(character) for character in characters))
+    if not sizes or sizes[-1] <= SHOWN_BYTES:
+        return "".join(characters)
+    fitting = bisect_right(sizes, SHOWN_BYTES - _encoded_size(CUT_MARK))
+    return "".join(characters[:fitting]) + CUT_MARK
 
 
-def quoted(text: str) -> str:
-    """Return document text in quotation marks, for use inside a message."""
-    return f"'{shown(text)}'"
+def _encoded_size(text: str) -> int:
+    """Return how many bytes a text takes inside the quotation marks of ``json.dumps``."""
+    return len(json.dumps(text)) - 2
 
 
-def pointer(field: str) -> str:
-    """Return a field name written in the document as one step of a JSON Pointer."""
-    return shown(field.replace("~", "~0").replace("/", "~1"))
+def _pointer_step(field: str) -> str:
+    return field.replace("~", "~0").replace("/", "~1")
