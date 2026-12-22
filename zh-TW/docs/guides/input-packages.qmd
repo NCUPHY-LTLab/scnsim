@@ -1,6 +1,6 @@
 ---
 title: "輸入包"
-subtitle: "檢查來自任何電腦的電路檔案，看它的規模，再求解"
+subtitle: "把你的電路寫成檔案，在另一台電腦檢查並求解"
 lang: zh-TW
 toc-depth: 2
 sidebar: guides
@@ -8,27 +8,60 @@ sidebar: guides
 
 輸入包是一個 JSON 檔案，裡面有一個電路和要求解的頻率。當電路在一台電腦上準備、在另一台求解，或是程式需要保存與核准電路、又不想執行隨電路附上的 Python 時，就用輸入包。
 
-如果準備和求解都在同一個 Python 程式裡，請直接使用 `CircuitPlan`。它還提供參數、掃描、靈敏度與最佳化。
+如果準備和求解都在同一個 Python 程式裡，請直接使用 `run.solve()`。`CircuitRun` 還提供參數掃描、靈敏度與最佳化。
 
-## 檢查並求解一個輸入包
+## 從你的電路寫出輸入包
 
-這個輸入包描述兩個參考阻抗不同的埠（Port）。20 Ω 電阻與 2 nH 電感串聯在兩個埠之間，兩者之後各有一顆電容接地。
+從你手上已有的 `CircuitRun` 開始。`write_input_package` 的第一個引數是新檔案的名稱，其餘引數和 `solve` 相同：
 
 {{< include ../../_generated/canonical-code/docs/guides/input-packages.qmd/block-001.qmd >}}
 
-檢查檔案、看它的規模，再求解：
+`request` 是帶有頻率的 `DirectSolveSpec`，`point` 是 `ParameterSet`。不指定 `parameters` 時，檔案裡是基準值。寫出時不會求解，也不會在 Workspace 留下紀錄。請把 `input_id` 連同檔案一起交出去，另一台電腦就能拒絕內容不同的檔案。
+
+求解輸入包得到的 S 矩陣，和 `run.solve()` 以雙精度求解的結果相同，只差捨入誤差。檔案把電路寫成一個個獨立的元件：
+
+- **名稱保留你的階層。** 子系統 `feedline` 裡的元件 `left` 會寫成 `feedline.left`。節點使用匯流排（bus）的名稱，例如 `feedline.middle`；沒有匯流排的節點，使用接在上面的第一個元件接腳的名稱，例如 `r1.terminal_2`。
+- **元件與埠保留你的順序。** 同一個 `CircuitRun` 每次寫出的檔案都相同；輸入包還原之後再寫一次，`input_id` 也不變。
+- **參數變成數字。** 檔案裡是一個參數點的數值，不保留參數本身。
+- **傳輸線的段數已經算好。** 使用 `ElectricalResolution` 的傳輸線，會寫成這個參數點需要的段數。
+- **係數恰好為 0 的互感會省略，** 因為它不影響電路。
+
+### 不能寫出的電路
+
+有些要求在格式裡沒有位置。這時會引發一個 `SCNSimCapabilityError`，一次列出所有原因：
+
+| 格式裝不下的內容 | 怎麼做 |
+|---|---|
+| `ParameterSpace` | 每個參數點各寫一個輸入包 |
+| 縮減過的 View | 傳入 `run.original` |
+| `DirectSolveSpec` 裡的 `traces` | 不要指定；結果一定是完整的 S 矩陣 |
+| 角色是 `nonloading_probe` 的埠 | 在這台電腦求解，或另建沒有探測埠的 `CircuitPlan` |
+| 與 Josephson 接面之間的互感 | 在這台電腦求解；格式裡只有電感可以有互感 |
+| 名稱是 `ground`、卻不是接地的匯流排 | 換一個名稱 |
+
+電路也必須符合[格式的規則](#自己撰寫檔案)。違反規則時，會引發和檢查時相同的 `InputPackageError`，並寫出相關部分的名稱。例如兩個埠之間只有一顆電容時，節點就[沒有接到地](#自己撰寫檔案)。
+
+被拒絕時不會留下檔案。已經存在的檔案絕不會被取代，Python 會引發 `FileExistsError`。
+
+## 檢查並求解一個輸入包
+
+在另一台電腦上，你需要 SCNSim 和這個檔案。下面的輸入包描述兩個參考阻抗不同的埠（Port）。20 Ω 電阻與 2 nH 電感串聯在兩個埠之間，兩者之後各有一顆電容接地。
 
 {{< include ../../_generated/canonical-code/docs/guides/input-packages.qmd/block-002.qmd >}}
 
-只有檔案沒有問題時才會得到 `package`。它保留檢查過的內容，不會再讀一次檔案，所以之後把檔案換掉，也不會改變求解的內容。`result` 是可以直接交給 `json.dumps` 的字典。以下縮短了數字：
+檢查檔案、看它的規模，再求解：
 
 {{< include ../../_generated/canonical-code/docs/guides/input-packages.qmd/block-003.qmd >}}
+
+只有檔案沒有問題時才會得到 `package`。它保留檢查過的內容，不會再讀一次檔案，所以之後把檔案換掉，也不會改變求解的內容。`result` 是可以直接交給 `json.dumps` 的字典。以下縮短了數字：
+
+{{< include ../../_generated/canonical-code/docs/guides/input-packages.qmd/block-004.qmd >}}
 
 ## 讀取結果
 
 `s_real[f][i][j]` 與 `s_imag[f][i][j]` 屬於頻率 `f`、**輸出**埠 `i` 與**輸入**埠 `j`。兩個埠軸都依照 `ports` 清單的順序，也就是輸入包裡的順序。
 
-{{< include ../../_generated/canonical-code/docs/guides/input-packages.qmd/block-004.qmd >}}
+{{< include ../../_generated/canonical-code/docs/guides/input-packages.qmd/block-005.qmd >}}
 
 ::: {.callout-important}
 ## 許多微波工具的相位正負號相反
@@ -47,7 +80,7 @@ SCNSim 使用的時間相依是 $e^{-i\omega t}$，所以延遲會增加正的�
 3. **把 `package.size` 與你自己的上限相比。**
 4. **求解。**
 
-{{< include ../../_generated/canonical-code/docs/guides/input-packages.qmd/block-005.qmd >}}
+{{< include ../../_generated/canonical-code/docs/guides/input-packages.qmd/block-006.qmd >}}
 
 SCNSim 沒有內建上限，因為合適的數值取決於你的機器。只限制檔案大小不夠：`"sections": 1000000000` 是合法的，而且只要幾個字元，但求解這條傳輸線會耗盡任何電腦的記憶體。
 
@@ -76,7 +109,7 @@ SCNSim 沒有內建上限，因為合適的數值取決於你的機器。只限�
 
 `check_input_package` 一次找出盡可能多的問題，過程中不求解電路，也不載入 JAX。所有問題合在一個 `InputPackageError` 裡引發：`error.problems` 是問題清單，`error.to_dict()` 把整份拒絕紀錄轉成可寫入 JSON 的純資料。每個問題有四個部分：
 
-{{< include ../../_generated/canonical-code/docs/guides/input-packages.qmd/block-006.qmd >}}
+{{< include ../../_generated/canonical-code/docs/guides/input-packages.qmd/block-007.qmd >}}
 
 `path` 是 JSON Pointer，清單的項目從 0 開始數。請讓程式依 `code` 與 `path` 判斷；`message` 的文字可能在之後的版本改進。
 
@@ -105,7 +138,9 @@ SCNSim 沒有內建上限，因為合適的數值取決於你的機器。只限�
 
 檔案打不開時，引發的是 Python 一般的 `OSError`。合格的輸入包仍可能求解失敗，例如數值太過極端。這時 `solve()` 會引發 `SCNSimError`，不會傳回不完整的結果。
 
-## 撰寫檔案
+## 自己撰寫檔案
+
+`run.write_input_package()` 會替你寫出這個檔案。要讀懂這種檔案、自己動手撰寫，或從沒有 SCNSim 的程式產生時，再看這一節。
 
 輸入包的內容是一份**電路文件**：一個 JSON 物件，有以下八個欄位，全部必填。
 
@@ -149,7 +184,7 @@ SCNSim 沒有內建上限，因為合適的數值取決於你的機器。只限�
 
 ### 互感
 
-{{< include ../../_generated/canonical-code/docs/guides/input-packages.qmd/block-007.qmd >}}
+{{< include ../../_generated/canonical-code/docs/guides/input-packages.qmd/block-008.qmd >}}
 
 一個互感指定兩個電感與一個係數，係數介於 -1 與 1 之間且不為 0。正負以每個電感的第一個節點為準：係數為正，表示同時流入兩個第一節點的電流互相加強。因此把一個電感的兩個節點對調，電路就不同了，即使其中一個節點是 `ground` 也一樣。
 
@@ -172,13 +207,13 @@ SCNSim 沒有內建上限，因為合適的數值取決於你的機器。只限�
 
 例如 20 會變成 `"4034000000000000"`。本頁開頭的輸入包會變成下面這一行，它的 SHA-256 就是結果裡的 `input_id`：
 
-{{< include ../../_generated/canonical-code/docs/guides/input-packages.qmd/block-008.qmd >}}
+{{< include ../../_generated/canonical-code/docs/guides/input-packages.qmd/block-009.qmd >}}
 
 ## 接著使用 Python
 
 `package.load()` 以一般的 SCNSim 物件傳回同一個電路，用來取得結果文件沒有包含的內容。
 
-{{< include ../../_generated/canonical-code/docs/guides/input-packages.qmd/block-009.qmd >}}
+{{< include ../../_generated/canonical-code/docs/guides/input-packages.qmd/block-010.qmd >}}
 
 ## Schema 與測試電路
 

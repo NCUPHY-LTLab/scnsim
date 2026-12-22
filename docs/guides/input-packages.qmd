@@ -1,6 +1,6 @@
 ---
 title: "Input packages"
-subtitle: "Check a circuit file from any computer, look at its size, and solve it"
+subtitle: "Write your circuit to a file, check it on another computer, and solve it there"
 toc-depth: 2
 ---
 
@@ -8,12 +8,64 @@ An input package is one JSON file that holds a circuit and the frequencies to so
 when a circuit is prepared on one computer and solved on another, or when a program has to
 store and approve circuits without running any Python that came with them.
 
-If you prepare and solve a circuit in the same Python program, use a
-`CircuitPlan` directly. It also gives you parameters, sweeps, sensitivities and optimization.
+If you prepare and solve a circuit in the same Python program, use `run.solve()` directly. The
+Run also gives you parameter sweeps, sensitivities and optimization.
+
+## Write a package from your circuit
+
+Start from the `CircuitRun` you already have. `write_input_package` takes the name of a new file
+and then the same arguments as `solve`:
+
+```python
+# Solve on this computer
+answer = run.solve(run.original, request, parameters=point)
+
+# Write the same request for another computer
+package = run.write_input_package("my_circuit.json", run.original, request, parameters=point)
+print(package.input_id)
+```
+
+`request` is the `DirectSolveSpec` with your frequencies and `point` is a `ParameterSet`. Without
+`parameters`, the file holds the baseline values. Writing solves nothing and records nothing in a
+Workspace. Send the `input_id` along with the file, so that the other computer can refuse any
+other content.
+
+Solving the package gives the same S matrix as `run.solve()` in double precision, up to rounding.
+The file holds the circuit as separate elements:
+
+- **Names keep your hierarchy.** The element `left` of the subsystem `feedline` becomes
+  `feedline.left`. A node takes the name of its bus, such as `feedline.middle`. A node without a
+  bus takes the name of the first element pin on it, such as `r1.terminal_2`.
+- **Elements and Ports keep your order.** The same Run always writes the same file, and a package
+  that is loaded and written again keeps its `input_id`.
+- **Parameters become numbers.** The file holds the values of one point, not the parameters.
+- **Line sections are counted.** A line with an `ElectricalResolution` gets the number of
+  sections that this point needs.
+- **A coupling of exactly 0 is left out,** because it changes nothing.
+
+### Circuits that cannot be written
+
+Some requests have no place in the format. One `SCNSimCapabilityError` then lists every reason:
+
+| What the format cannot hold | What to do |
+|---|---|
+| A `ParameterSpace` | Write one package for each point |
+| A reduced View | Pass `run.original` |
+| `traces` in the `DirectSolveSpec` | Leave them out; the result is always the whole S matrix |
+| A Port with the role `nonloading_probe` | Solve on this computer, or build a Plan without the probe |
+| A coupling to a Josephson junction | Solve on this computer; only inductors can be coupled |
+| A bus called `ground` that is not the ground | Give the bus another name |
+
+The circuit must also follow the [rules of the format](#write-the-file-by-hand). A circuit that
+breaks one raises the same `InputPackageError` as a check, with the names of the parts. Two Ports
+joined only by a capacitor, for example, have [no path to ground](#write-the-file-by-hand).
+
+A refused request leaves no file. A file that already exists is never replaced: Python raises
+`FileExistsError`.
 
 ## Check a package and solve it
 
-This package describes two Ports with different reference impedances. A 20 Ω resistor and a
+On the other computer you need SCNSim and the file. The package below describes two Ports with different reference impedances. A 20 Ω resistor and a
 2 nH inductor lie in series between them, with one capacitor to ground after each.
 
 ```json
@@ -217,7 +269,10 @@ A file that cannot be opened raises Python's ordinary `OSError`. A valid package
 fail to solve, for example when its values are too extreme. `solve()` then raises an
 `SCNSimError` and returns no partial result.
 
-## Write the file
+## Write the file by hand
+
+`run.write_input_package()` writes this file for you. Use this section to read such a file, or to
+write one by hand or from a program without SCNSim.
 
 The content of an input package is a **circuit document**: one JSON object with these eight
 fields, all of them required.
