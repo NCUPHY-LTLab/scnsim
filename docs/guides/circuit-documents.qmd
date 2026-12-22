@@ -127,10 +127,10 @@ A document has these eight fields, and all of them are required.
 version number, and SCNSim refuses the whole document when it does not know the format,
 version, element kind or any field. A document is therefore never read in part.
 
-**Names.** A name is 1 to 200 characters of text without `/`, `\` or control characters, in
-Unicode normal form NFC, which is what keyboards normally produce. Elements and couplings
-share one set of ids. Nodes and Ports each have their own, so a Port may have the same name
-as its node.
+**Names.** A name is any text that is not empty and holds no `/`, `\` or control character.
+It must be in Unicode normal form NFC, which is what keyboards normally produce. Elements and
+couplings share one set of ids. Nodes and Ports each have their own, so a Port may have the
+same name as its node.
 
 **Ground.** The node `ground` always exists and is not listed in `nodes`. Every other node
 needs a path to `ground` through elements, because node voltages are measured from it. A
@@ -188,9 +188,8 @@ points of a sweep.
 ## Check before you solve
 
 `check` finds as many problems as it can in one pass. It neither solves the circuit nor
-imports JAX, so it is fast enough for a web server. `report.valid` says whether the document
-can be loaded, and `report.to_dict()` returns the whole report as plain data for JSON. Each
-problem has four parts:
+imports JAX. `report.valid` says whether the document can be loaded, and `report.to_dict()`
+returns the whole report as plain data for JSON. Each problem has four parts:
 
 ```json
 {
@@ -217,35 +216,51 @@ and `path`; the wording of `message` may improve in later releases.
   allowed range. A line matrix that no passive line can have is also an `invalid_value`.
 - `wrong_shape` is a list or matrix of the wrong size.
 - `unphysical_couplings` means that every coupling is allowed on its own, but together they
-  would store negative energy. Groups of more than 2,000 coupled inductors are only tested
-  when the circuit is solved.
+  would store negative energy.
 
-A report stays small even when the document is hostile, so that you can store it:
+A report stays small whatever the document holds, so you can store it:
 
-- `problems` lists at most `max_problems` entries, 100 unless you pass another number, and
+- `problems` lists at most `max_problems` entries, 20 unless you pass another number, and
   `problem_count` counts all of them.
-- `ids` lists at most 20 names. When there are more, `message` gives their number.
-- Text quoted from the document is cut to 200 characters in `path`, `message` and `ids`, and
-  ends in `…[shortened]` where it was cut.
-
-With 100 problems the largest report is about 5 MB of JSON, reached only by names made of
-emoji. Pass a smaller `max_problems` if your storage allows less.
-
-### Set your own limits on size
-
-SCNSim has no built-in limit on the size of a circuit. Limit the length of the text before
-you call `check`, because checking takes longer for longer text. Then compare `report.size`
-with what your machine can solve. It counts `nodes`, `elements`, `line_sections` (over all
-lines), `ports`, `frequencies` and `s_values`, the number of complex values in the result.
-
-Reasonable first limits are 200 nodes, 500 elements, 2,000 line sections, 8 Ports, 10,001
-frequencies and 100,000 S values. On one Linux computer, circuits near a single one of these
-limits took less than half a minute and less than 1 GiB of memory; circuits near several at
-once were not measured. `line_sections` does not count conductors, and a section with several
-conductors costs much more than one with a single conductor.
+- `ids` lists at most 10 names. When there are more, `message` gives their number.
+- Text quoted from the document is shortened when it is long, and then ends in
+  `…[shortened]`. This applies to `path`, `message` and `ids`.
+- One problem takes at most 3,000 bytes as JSON, so 20 of them take at most 60,000.
 
 A valid document can still fail to solve, for example when its values are too extreme.
 `solve` then raises an `SCNSimError` and returns no partial result.
+
+## Accept documents from other people
+
+`check`, `load` and `solve` treat every document as data from an untrusted source. Nothing in
+it is run, and no name in it is used as a file, an address or a command. Solving reads the
+files of SCNSim and of the packages it needs, but writes no file and opens no network
+connection. Text that is damaged or hostile, such as deeply nested lists or numbers with
+thousands of digits, gets an ordinary report.
+
+**Set two limits of your own.** SCNSim has none built in, because the right ones depend on
+your machine.
+
+1. Limit the length of the text **before you call `check`**. We recommend 1 MB. The most
+   demanding documents we could construct at that length took 0.2 seconds and 120 MB of
+   memory on one Linux computer; at 10 MB, one that couples 30,000 inductors at random took 3
+   seconds and more than 6 GB. A circuit with 500 elements and 10,001 frequencies needs about
+   0.3 MB.
+2. Compare `report.size` with your limits **before you call `load` or `solve`**. The length
+   of the text is not enough: `"sections": 1000000000` is valid and takes a few characters,
+   but solving that line would exhaust the memory of any computer.
+
+`report.size` counts `nodes`, `elements`, `line_sections` (over all lines), `ports`,
+`frequencies` and `s_values`, the number of complex values in the result. Reasonable first
+limits are 200 nodes, 500 elements, 2,000 line sections, 8 Ports, 10,001 frequencies and
+100,000 S values. On one Linux computer, circuits near a single one of these limits took less
+than half a minute and less than 1 GiB of memory; circuits near several at once were not
+measured. `line_sections` does not count conductors, and a section with several conductors
+costs much more than one with a single conductor.
+
+**Treat names as labels.** A name may hold `..`, quotation marks, HTML or characters that
+change the direction of text, and reports and results repeat it. Escape names before you show
+them on a web page, and never use one as a file name or path.
 
 ## Continue in Python
 
