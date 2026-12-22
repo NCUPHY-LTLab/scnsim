@@ -1,23 +1,27 @@
-"""Circuits as JSON documents: check, load and solve (Issue 75).
+"""Input packages: check a file, then solve exactly what was checked (Issue 75).
 
-The three documents in ``examples/circuit_documents`` are solved by SCNSim and by the
-independent calculation beside them, and the whole complex S matrix is compared. The two
-lumped cases agree to 1e-10. The line is lumped into 200 sections and compared with the
-exact line, so its bound of 1e-4 covers that approximation.
+The three packages in ``examples/input_packages`` are solved by SCNSim and by the independent
+calculation beside them, and the whole complex S matrix is compared. The two lumped cases
+agree to 1e-10. The line is lumped into 200 sections and compared with the exact line, so its
+bound of 1e-4 covers that approximation.
 
-Every problem code is provoked by one small change to a valid document, and the report must
-be exactly that problem: its path, its code and its ids, with nothing else beside it.
+Every problem code is provoked by one small change to a valid package, and the error must list
+exactly that problem: its path, its code and its ids, with nothing else beside it. Every check
+goes through a file, as it does for a caller.
 """
 from __future__ import annotations
 
 import ast
-from copy import deepcopy
+from copy import copy, deepcopy
+from hashlib import sha256
 import importlib.util
 import json
 from pathlib import Path
 import re
+import struct
 import subprocess
 import sys
+from tempfile import TemporaryDirectory
 import time
 import unittest
 
@@ -25,21 +29,29 @@ from jsonschema import Draft202012Validator
 import numpy as np
 
 import scnsim
-from scnsim import CircuitRun, SCNSimExecutionError, SCNSimValidationError
-from scnsim.circuit_document import check, load, solve
-from scnsim.circuit_document.coupled_energy import stores_positive_energy
-from scnsim.circuit_document.report import CUT_MARK, SHOWN_IDS
-from scnsim.circuit_document.solving import _result_document
+from scnsim import (
+    CircuitRun, InputPackage, InputPackageError, SCNSimExecutionError, SCNSimValidationError, check_input_package,
+)
+from scnsim.input_package.coupled_energy import stores_positive_energy
+from scnsim.input_package.problems import CUT_MARK, SHOWN_IDS
+from scnsim.input_package.solving import _result_document
 
 ROOT = Path(__file__).resolve().parents[1]
-DOCUMENTS = ROOT / "examples" / "circuit_documents"
+PACKAGES = ROOT / "examples" / "input_packages"
 SCHEMAS = Path(scnsim.__file__).parent / "_schemas"
 UNEQUAL, BRIDGE, LINE = "two_port_unequal_impedance", "three_port_coupled_bridge", "lossless_line"
 LARGEST_DIFFERENCE = {UNEQUAL: 1e-10, BRIDGE: 1e-10, LINE: 1e-4}
+# The calculation of these ids belongs to version 1 of the format. Never update them to make a
+# test pass: stored ids would no longer match.
+INPUT_IDS = {
+    UNEQUAL: "d6530360832381352cbe0d560ba384ff885ec4102f3ce1ac6f062fa8dc0d9044",
+    BRIDGE: "abe8127193adddc3b8057d34bd6eea03d03de292a9477e89e5d89ff4ef607ab4",
+    LINE: "6865c202a6a3a13cec29500095c48d571b3c742f7e59954a5b41c346696b185c",
+}
 
 
 def _reference_module():
-    spec = importlib.util.spec_from_file_location("reference_solution", DOCUMENTS / "reference_solution.py")
+    spec = importlib.util.spec_from_file_location("reference_solution", PACKAGES / "reference_solution.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -49,7 +61,7 @@ reference_scattering = _reference_module().reference_scattering
 
 
 def case(name):
-    return json.loads((DOCUMENTS / f"{name}.json").read_text(encoding="utf-8"))
+    return json.loads((PACKAGES / f"{name}.json").read_text(encoding="utf-8"))
 
 
 def changed(document, change):
@@ -59,9 +71,31 @@ def changed(document, change):
     return copy
 
 
-def scattering(document):
-    result = solve(json.dumps(document))
+def checked(content, **options):
+    """Check a document, JSON text or bytes through a file, which is gone afterwards."""
+    if not isinstance(content, (str, bytes)):
+        content = json.dumps(content)
+    with TemporaryDirectory() as folder:
+        path = Path(folder) / "package.json"
+        path.write_bytes(content if isinstance(content, bytes) else content.encode("utf-8"))
+        return check_input_package(path, **options)
+
+
+def refusal(content, **options):
+    """Return the error that refuses a document, or None when it has no problem."""
+    try:
+        checked(content, **options)
+    except InputPackageError as error:
+        return error
+    return None
+
+
+def complex_matrix(result):
     return np.array(result["s_real"]) + 1j * np.array(result["s_imag"])
+
+
+def scattering(document):
+    return complex_matrix(checked(document).solve())
 
 
 def difference(first, second):
@@ -226,15 +260,13 @@ def places(value, place=()):
 
 
 class SolvedCases(unittest.TestCase):
-    """The published documents, and variations of them, against the independent calculation."""
+    """The published packages, and variations of them, against the independent calculation."""
 
     @classmethod
     def setUpClass(cls):
-        cls.results = {name: solve((DOCUMENTS / f"{name}.json").read_bytes()) for name in LARGEST_DIFFERENCE}
-        cls.solved = {
-            name: np.array(result["s_real"]) + 1j * np.array(result["s_imag"])
-            for name, result in cls.results.items()
-        }
+        cls.packages = {name: check_input_package(PACKAGES / f"{name}.json") for name in LARGEST_DIFFERENCE}
+        cls.results = {name: package.solve() for name, package in cls.packages.items()}
+        cls.solved = {name: complex_matrix(result) for name, result in cls.results.items()}
 
     def test_whole_matrix_agrees_with_the_independent_calculation(self):
         for name, bound in LARGEST_DIFFERENCE.items():
@@ -242,7 +274,7 @@ class SolvedCases(unittest.TestCase):
                 self.assertLessEqual(difference(self.solved[name], reference_scattering(case(name))), bound)
 
     def test_independent_calculation_uses_only_numpy(self):
-        tree = ast.parse((DOCUMENTS / "reference_solution.py").read_text(encoding="utf-8"))
+        tree = ast.parse((PACKAGES / "reference_solution.py").read_text(encoding="utf-8"))
         imported = {alias.name for node in ast.walk(tree) if isinstance(node, ast.Import) for alias in node.names}
         self.assertEqual(imported, {"json", "sys", "numpy"})
         self.assertFalse([node for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)])
@@ -312,51 +344,238 @@ class SolvedCases(unittest.TestCase):
                 document = case(name)
                 self.assertEqual(result["name"], name)
                 self.assertEqual(result["scnsim_version"], scnsim.__version__)
+                self.assertEqual(result["source_input"], {"input_id": INPUT_IDS[name]})
                 self.assertEqual(result["frequencies_hertz"], document["frequencies_hertz"])
                 self.assertEqual(
                     [(port["id"], port["reference_impedance_ohm"]) for port in result["ports"]],
                     [(port["id"], port["reference_impedance_ohm"]) for port in document["ports"]],
                 )
 
-    def test_guide_shows_the_real_document_and_result(self):
-        guide = (ROOT / "docs" / "guides" / "circuit-documents.qmd").read_text(encoding="utf-8")
+    def test_guide_shows_a_real_package_its_id_and_its_result(self):
+        guide = (ROOT / "docs" / "guides" / "input-packages.qmd").read_text(encoding="utf-8")
         shown, shown_result, *_ = (json.loads(block) for block in re.findall(r"```json\n(.*?)```", guide, re.S))
-        first_frequency = case(UNEQUAL)["frequencies_hertz"][:1]
-        self.assertEqual(shown, {**case(UNEQUAL), "frequencies_hertz": first_frequency})
-        result = {**self.results[UNEQUAL], "frequencies_hertz": first_frequency}
+        self.assertEqual(shown, {**case(UNEQUAL), "frequencies_hertz": case(UNEQUAL)["frequencies_hertz"][:1]})
+        package = checked(shown)
+        result = package.solve()
         for field in ("s_real", "s_imag"):
-            result[field] = np.round(result[field][:1], 6).tolist()
+            result[field] = np.round(result[field], 6).tolist()
         self.assertEqual(shown_result, {**result, "scnsim_version": shown_result["scnsim_version"]})
+        (hashed,) = re.findall(r"```text\n(.*?)\n```", guide, re.S)
+        self.assertEqual(sha256(hashed.encode("utf-8")).hexdigest(), package.input_id)
 
     def test_loaded_plan_solves_alike_and_a_mismatched_answer_is_refused(self):
         document = case(UNEQUAL)
-        plan, request = load(json.dumps(document))
+        plan, request = self.packages[UNEQUAL].load()
         run = CircuitRun(plan=plan, storage="memory")
         self.addCleanup(run.close)
         answer = run.solve(run.original, request).s.view
-        self.assertEqual(_result_document(document, answer), self.results[UNEQUAL])
+        self.assertEqual(_result_document(document, INPUT_IDS[UNEQUAL], answer), self.results[UNEQUAL])
         for change in (lambda other: other["ports"].reverse(), lambda other: other["frequencies_hertz"].reverse()):
             with self.assertRaises(SCNSimExecutionError):
-                _result_document(changed(document, change), answer)
+                _result_document(changed(document, change), INPUT_IDS[UNEQUAL], answer)
+
+    def test_only_the_checked_content_is_solved(self):
+        """Neither the file nor anything the package gives away can change the answer."""
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / "package.json"
+            path.write_bytes((PACKAGES / f"{UNEQUAL}.json").read_bytes())
+            package = check_input_package(path, expected_input_id=INPUT_IDS[UNEQUAL])
+            path.write_bytes((PACKAGES / f"{BRIDGE}.json").read_bytes())
+            self.assertEqual(package.solve(), self.results[UNEQUAL])
+        plan, _ = package.load()
+        plan.add_port(id="another", at=plan.bus(id="another"), role="terminated", reference_impedance=5 * scnsim.units.ohm)
+        result = package.solve()
+        result["ports"].reverse()
+        result["frequencies_hertz"].clear()
+        result["source_input"].clear()
+        for name in ("input_id", "size", "_content", "note"):
+            with self.assertRaises((AttributeError, TypeError)):
+                setattr(package, name, None)
+        with self.assertRaises(AttributeError):
+            package.size.nodes = 0
+        self.assertEqual(package.input_id, INPUT_IDS[UNEQUAL])
+        self.assertEqual(copy(package).solve(), self.results[UNEQUAL])
+
+
+class InputId(unittest.TestCase):
+    """The id of a package: the same for the same content, on every computer and in every version."""
+
+    def test_ids_of_the_published_packages(self):
+        for name, input_id in INPUT_IDS.items():
+            with self.subTest(name):
+                self.assertEqual(check_input_package(PACKAGES / f"{name}.json").input_id, input_id)
+
+    def test_documented_calculation_gives_the_same_id(self):
+        """The rule of the guide, written again without SCNSim."""
+        def rewritten(value, field=None):
+            if isinstance(value, dict):
+                fields = (f'"{name}":{rewritten(entry, name)}' for name, entry in sorted(value.items()))
+                return "{" + ",".join(fields) + "}"
+            if isinstance(value, list):
+                return "[" + ",".join(map(rewritten, value)) + "]"
+            if isinstance(value, str):
+                return '"' + value.replace('"', '\\"') + '"'
+            if field in ("version", "sections"):
+                return str(value)
+            return '"' + struct.pack(">d", 0.0 if value == 0 else value).hex() + '"'
+
+        document = changed(every_kind(), put('節點 "\U0001f600" \u2028', "name"))
+        for written in (document, *map(case, LARGEST_DIFFERENCE)):
+            text = rewritten(written)
+            self.assertEqual(checked(written).input_id, sha256(text.encode("utf-8")).hexdigest())
+
+    def test_spelling_does_not_change_the_id(self):
+        document = every_kind()
+        input_id = checked(document).input_id
+        compact = json.dumps(document, separators=(",", ":"))
+        backwards = json.dumps(json.loads(compact, object_pairs_hook=lambda pairs: dict(reversed(pairs))), indent=4)
+        escaped = compact.replace('"every kind"', '"\\u0065very\\u0020kind"')
+        for text in (compact, backwards, backwards.replace("\n", "\r\n"), escaped):
+            self.assertEqual(checked(text).input_id, input_id)
+        for field, spellings in {
+            '"resistance_ohm":20': ("20.0", "2e1", "2E+1", "200e-1", "20.000000000000000000001"),
+            '"version":1': ("1.0", "10e-1"),
+            '"sections":3': ("3.0", "0.3e1"),
+            '"junction_capacitance_farad":0': ("0.0", "-0.0", "-0", "0e9"),
+            '[5000000000.0,': ("5000000000", "5e9"),
+        }.items():
+            before = re.match(r'.*[:\[]', field).group()
+            for spelling in spellings:
+                with self.subTest(field, spelling=spelling):
+                    text = compact.replace(field, before + spelling + ("," if field[-1] == "," else ""), 1)
+                    self.assertNotEqual(text, compact)
+                    self.assertEqual(checked(text).input_id, input_id)
+
+    def test_spelling_does_not_decide_what_is_too_large(self):
+        """The largest number written with an exponent is also accepted, and equal, as plain digits."""
+        def with_resistance(number):
+            return json.dumps(every_kind()).replace('"resistance_ohm": 20', f'"resistance_ohm": {number}')
+
+        for number, digits in (("1.7976931348623158e308", "17976931348623158" + "0" * 292),
+                               ("1.7976931348623157e308", str(int(sys.float_info.max)))):
+            self.assertEqual(checked(with_resistance(number)).input_id, checked(with_resistance(digits)).input_id)
+        for number in ("1.7976931348623159e308", "17976931348623159" + "0" * 292):
+            self.assertEqual(refusal(with_resistance(number)).problems[0].code, "invalid_value")
+
+    def test_every_change_of_a_number_changes_the_id(self):
+        """Each number becomes the closest other number that is still valid at its place."""
+        document = changed(every_kind(), element(T, conductance_siemens_per_meter=matrix(2, 1e-3, -1e-4)))
+        ids = [checked(document).input_id]
+        for place in places(document):
+            value = document
+            for step in place:
+                value = value[step]
+            if type(value) not in (int, float) or place == ("version",):
+                continue
+            *matrix_place, row, column = place
+            in_matrix = isinstance(row, int) and isinstance(column, int)
+            if in_matrix and row < column:
+                continue  # changed together with its mirrored entry
+            mirrored = (*matrix_place, column, row) if in_matrix else place
+            closest = [value + 1] if column == "sections" else np.nextafter(value, [np.inf, -np.inf]).tolist()
+            candidates = [changed(changed(document, put(other, *place)), put(other, *mirrored)) for other in closest]
+            valid = [candidate for candidate in candidates if refusal(candidate) is None]
+            self.assertTrue(valid, place)
+            ids += [checked(candidate).input_id for candidate in valid]
+        self.assertGreater(len(ids), 50)
+        self.assertEqual(len(set(ids)), len(ids))
+
+    def test_every_other_change_of_the_content_changes_the_id(self):
+        document = every_kind()
+
+        def reverse(field):
+            return lambda other: other[field].reverse()
+
+        def become_a_capacitor(other):
+            other["elements"][R] = {"id": "r1", "kind": "capacitor", "nodes": ["a", "b"], "capacitance_farad": 20}
+
+        def split_the_resistor(other):
+            other["nodes"].append("d")
+            other["elements"][R]["nodes"] = ["a", "d"]
+            other["elements"].append({"id": "r3", "kind": "resistor", "nodes": ["d", "b"], "resistance_ohm": 20})
+
+        changes = [
+            *map(reverse, ("nodes", "elements", "couplings", "ports", "frequencies_hertz")),
+            put("another name", "name"), become_a_capacitor, element(R, id="r2"), element(R, nodes=["b", "a"]),
+            element(R, nodes=["a", "c"]), element(R, nodes=["a", "ground"]), split_the_resistor,
+            put(["l2", "l1"], "couplings", 0, "inductors"), put("k3", "couplings", 0, "id"),
+            put("b", "ports", 1, "node"), put("p3", "ports", 1, "id"), add("frequencies_hertz", 6e9),
+            lambda other: other["couplings"].pop(), lambda other: other["ports"].pop(),
+        ]
+        ids = [checked(document).input_id, *(checked(changed(document, change)).input_id for change in changes)]
+        self.assertEqual(len(set(ids)), len(changes) + 1)
+
+    def test_sections_stay_exact_however_large(self):
+        def id_for(sections):
+            text = json.dumps(every_kind()).replace('"sections": 3', f'"sections": {sections}')
+            package = checked(text)
+            return package.input_id, package.size.line_sections
+
+        self.assertEqual(id_for("1e23"), id_for("1" + "0" * 23))
+        self.assertEqual(id_for("1e23")[1], 10**23)
+        numbers = (2**53, 2**53 + 1, 10**23, 10**23 + 1, 10**300, 10**300 + 1)
+        self.assertEqual(len({id_for(number) for number in numbers}), len(numbers))
+        for number in ("9007199254740992.5", "2.99999999999999999999"):
+            self.assertEqual(refusal(json.dumps(every_kind()).replace('"sections": 3', f'"sections": {number}'))
+                             .problems[0].path, "/elements/6/sections")
+
+    def test_another_content_than_expected_is_refused(self):
+        expected, found = INPUT_IDS[UNEQUAL], INPUT_IDS[BRIDGE]
+        self.assertEqual(checked(case(BRIDGE), expected_input_id=found).input_id, found)
+        error = refusal(case(BRIDGE), expected_input_id=expected)
+        ((problem,), count, size) = error.problems, error.problem_count, error.size
+        self.assertEqual((problem.path, problem.code, problem.ids, count), ("", "input_id_mismatch", [], 1))
+        self.assertIn(expected, problem.message)
+        self.assertIn(found, problem.message)
+        self.assertEqual(size, checked(case(BRIDGE)).size)
+        self.assertLessEqual(len(json.dumps(error.to_dict()["problems"][0])), 3000)
+        # The id says something about a document only when the document is in order.
+        error = refusal(changed(case(BRIDGE), put([], "ports")), expected_input_id=expected)
+        self.assertEqual([problem.code for problem in error.problems], ["no_ports"])
+
+    def test_a_mistyped_expected_id_is_a_mistake_of_the_caller(self):
+        good = INPUT_IDS[UNEQUAL]
+        for expected, error in (
+            ("", ValueError), (good[:-1], ValueError), (good.upper(), ValueError), (good + "\n", ValueError),
+            ("sha256:" + good, ValueError), (good.encode(), TypeError), (0, TypeError),
+        ):
+            with self.subTest(expected), self.assertRaises(error) as caught:
+                check_input_package(PACKAGES / f"{UNEQUAL}.json", expected_input_id=expected)
+            self.assertNotIsInstance(caught.exception, InputPackageError)
 
 
 class Checking(unittest.TestCase):
-    """What ``check`` finds, and what it does with text that is not a circuit at all."""
+    """What a check finds, and what it does with a file that is not a circuit at all."""
 
     def assertProblems(self, document, *expected, **options):
-        text = document if isinstance(document, (str, bytes)) else json.dumps(document)
-        report = check(text, **options)
-        self.assertEqual([(problem.code, problem.path, problem.ids) for problem in report.problems], list(expected))
-        self.assertEqual(report.valid, not expected)
-        return report
+        """Check a document; return its error when problems are expected, and its package when not."""
+        if not expected:
+            return checked(document, **options)
+        error = refusal(document, **options)
+        self.assertIsNotNone(error)
+        self.assertEqual([(problem.code, problem.path, problem.ids) for problem in error.problems], list(expected))
+        return error
 
-    def test_valid_documents_and_their_size(self):
+    def test_valid_packages_and_their_size(self):
         size = self.assertProblems(every_kind()).size
-        self.assertEqual((size.nodes, size.elements, size.line_sections), (3, 8, 3))
+        self.assertEqual((size.nodes, size.elements, size.couplings), (3, 8, 2))
+        self.assertEqual((size.line_sections, size.max_line_conductors), (3, 2))
         self.assertEqual((size.ports, size.frequencies, size.s_values), (2, 2, 8))
-        for name in LARGEST_DIFFERENCE:
-            self.assertProblems(case(name))
-        load(json.dumps(every_kind()))
+        self.assertEqual(self.assertProblems(case(BRIDGE)).size.max_line_conductors, 0)
+        checked(every_kind()).load()
+
+    def test_a_package_comes_only_from_a_check(self):
+        for arguments in ((), ("0" * 64, None, b"{}")):
+            with self.assertRaises(TypeError):
+                InputPackage(*arguments)
+
+    def test_a_file_that_cannot_be_read_is_not_a_problem_of_its_content(self):
+        with TemporaryDirectory() as folder:
+            with self.assertRaises(FileNotFoundError):
+                check_input_package(Path(folder) / "missing.json")
+            with self.assertRaises(OSError):
+                check_input_package(folder)
+        self.assertEqual(check_input_package(str(PACKAGES / f"{LINE}.json")).input_id, INPUT_IDS[LINE])
 
     def test_every_code_names_its_place(self):
         for code, change, path, ids, _ in ONE_PROBLEM:
@@ -376,7 +595,7 @@ class Checking(unittest.TestCase):
     def test_text_that_is_not_json(self):
         nested = json.dumps(every_kind()).replace('"every kind"', "[" * 200_000 + "]" * 200_000)
         for text in ("", "{", "{} {}", '{"version": NaN}', '{"version": -Infinity}', b'{"name": "\xff"}',
-                     "[" * 200_000, '{"a":' * 200_000, nested):
+                     json.dumps(every_kind()).encode("utf-16"), "[" * 200_000, '{"a":' * 200_000, nested):
             with self.subTest(text[:20]):
                 report = self.assertProblems(text, ("invalid_json", "", []))
                 self.assertIsNone(report.size)
@@ -391,13 +610,10 @@ class Checking(unittest.TestCase):
             ("invalid_json", "/elements/0/resistance_ohm", ["r1"]),
         )
 
-    def test_only_text_is_accepted(self):
-        for value in (every_kind(), None, bytearray(b"{}")):
-            with self.assertRaises(TypeError):
-                check(value)
+    def test_wrong_limit_is_a_mistake_of_the_caller(self):
         for limit, error in ((-1, ValueError), (True, TypeError), (2.0, TypeError)):
             with self.assertRaises(error):
-                check("{}", max_problems=limit)
+                checked("{}", max_problems=limit)
 
     def test_numbers_of_any_length_get_a_report(self):
         text = json.dumps(every_kind())
@@ -406,12 +622,15 @@ class Checking(unittest.TestCase):
             ('"sections": 3', "/elements/6/sections", ["t1"]),
             ('"coefficient": 0.2', "/couplings/0/coefficient", ["k1"]),
         ):
-            for number in ("1e999", "9" * 400, "9" * 5000, "-" + "9" * 100_000):
+            for number in ("1e999", "9" * 400, "9" * 5000, "-" + "9" * 100_000, "9" * 100_000 + ".5", "-1e999999999"):
                 with self.subTest(field, number=number[:6]):
                     self.assertProblems(
                         text.replace(field, f"{field.split(':')[0]}: {number}", 1), ("invalid_value", path, ids))
         self.assertProblems(text.replace('"version": 1', '"version": ' + "9" * 400),
                             ("unsupported_version", "/version", []))
+        for zero in ("0e999999999", "1e-999999999", "0." + "0" * 100_000 + "1"):
+            self.assertProblems(text.replace('"resistance_ohm": 20', f'"resistance_ohm": {zero}'),
+                                ("invalid_value", "/elements/0/resistance_ohm", ["r1"]))
 
     def test_several_problems_are_reported_together_in_document_order(self):
         document = every_kind()
@@ -449,9 +668,10 @@ class Checking(unittest.TestCase):
         document = every_kind()
         for place in list(places(document)):
             for value in strange:
-                report = check(json.dumps(changed(document, put(value, *place))))
-                self.assertEqual(report.valid, not report.problems)
-                self._assert_storable(report)
+                error = refusal(changed(document, put(value, *place)))
+                if error is not None:
+                    self.assertGreater(error.problem_count, 0)
+                    self._assert_storable(error)
 
     def test_a_billion_line_sections_are_counted_and_not_allocated(self):
         for sections in (10**9, 10**300):
@@ -490,26 +710,25 @@ class Checking(unittest.TestCase):
             "objects": put([{}] * 200_000, "elements"),
         }
         for label, change in documents.items():
-            text = json.dumps(changed(every_kind(), change), ensure_ascii=False)
+            text = json.dumps(changed(every_kind(), change), ensure_ascii=False).encode("utf-8")
             start = time.perf_counter()
-            check(text)
+            refusal(text)
             with self.subTest(label):
                 self.assertLess(time.perf_counter() - start, 10)
 
-    def test_check_needs_no_jax(self):
+    def test_checking_needs_no_jax(self):
         script = (
-            "import sys; from scnsim.circuit_document import check\n"
-            "text = open(sys.argv[1], encoding='utf-8').read()\n"
-            "assert check(text).valid and not check('{}').valid\n"
+            "import sys; from scnsim import check_input_package\n"
+            "check_input_package(sys.argv[1])\n"
             "print('jax' in sys.modules)"
         )
         answer = subprocess.run(
-            [sys.executable, "-c", script, str(DOCUMENTS / f"{BRIDGE}.json")],
+            [sys.executable, "-c", script, str(PACKAGES / f"{BRIDGE}.json")],
             capture_output=True, text=True, check=True,
         )
         self.assertEqual(answer.stdout.strip(), "False")
 
-    def test_schema_agrees_with_check(self):
+    def test_schema_agrees_with_the_check(self):
         schema = json.loads((SCHEMAS / "circuit-v1.schema.json").read_text("utf-8"))
         Draft202012Validator.check_schema(schema)
         validator = Draft202012Validator(schema)
@@ -525,7 +744,7 @@ class Checking(unittest.TestCase):
         """Names written as code, paths, addresses or format strings never leave the document."""
         script = """
 import json, os, sys
-marker, documents = sys.argv[1], json.load(sys.stdin)
+marker, folder, count = sys.argv[1], sys.argv[2], int(sys.argv[3])
 reached, written, connected = [], [], []
 WRITING = os.O_WRONLY | os.O_RDWR | os.O_APPEND | os.O_CREAT | os.O_TRUNC
 
@@ -541,14 +760,19 @@ def watch(event, arguments):
         if writes and path != os.devnull and not isinstance(path, int):
             written.append(str(path))
 
-from scnsim.circuit_document import check, load, solve
+from scnsim import InputPackageError, check_input_package
 sys.addaudithook(watch)
 outcomes = []
-for text in documents:
-    outcomes.append(check(text).valid)
-    if outcomes[-1]:
-        load(text)
-        json.dumps(solve(text))
+for number in range(count):
+    try:
+        package = check_input_package(os.path.join(folder, f"{number}.json"))
+    except InputPackageError as error:
+        json.dumps(error.to_dict())
+        outcomes.append(False)
+    else:
+        package.load()
+        json.dumps(package.solve())
+        outcomes.append(True)
 seen = [list(events) for events in (reached, written, connected)]
 try:  # the watcher itself must notice a name that is used as a file
     open(os.path.join(marker, "missing", "file"), "w")
@@ -588,22 +812,24 @@ print(json.dumps([outcomes, *seen, len(reached), len(written)]))
             put(name, "elements", R, "kind"), put(1, name), put(name, "elements", R, "nodes", 0),
             put(name, "format"), put(name, "ports", 0, "node"))]
         refused += [changed(every_kind(), put(name, "name")) for name in addresses]
-        answer = subprocess.run(
-            [sys.executable, "-B", "-c", script, marker],
-            input=json.dumps([json.dumps(document) for document in legal + refused]),
-            capture_output=True, text=True, check=True,
-        )
+        with TemporaryDirectory() as folder:
+            for number, document in enumerate(legal + refused):
+                (Path(folder) / f"{number}.json").write_text(json.dumps(document), encoding="utf-8")
+            answer = subprocess.run(
+                [sys.executable, "-B", "-c", script, marker, folder, str(number + 1)],
+                capture_output=True, text=True, check=True,
+            )
         outcomes, reached, written, connected, *control = json.loads(answer.stdout.splitlines()[-1])
         self.assertEqual(outcomes, [True] * len(legal) + [False] * len(refused))
         self.assertEqual((reached, written, connected), ([], [], []))
         self.assertEqual(control, [1, 1])
 
-    def _assert_storable(self, report):
-        """A report is plain data: text everywhere, encodable, bounded, and the same after a round trip."""
-        data = report.to_dict()
+    def _assert_storable(self, error):
+        """A refusal is plain data: text everywhere, encodable, bounded, and the same after a round trip."""
+        data = error.to_dict()
         self.assertEqual(json.loads(json.dumps(data, ensure_ascii=False).encode("utf-8")), data)
         self.assertEqual(json.loads(json.dumps(data)), data)
-        for problem, plain in zip(report.problems, data["problems"], strict=True):
+        for problem, plain in zip(error.problems, data["problems"], strict=True):
             self.assertTrue(all(type(text) is str for text in (problem.path, problem.code, problem.message)))
             self.assertIs(type(problem.ids), list)
             self.assertTrue(all(type(name) is str for name in problem.ids))
@@ -612,10 +838,19 @@ print(json.dumps([outcomes, *seen, len(reached), len(written)]))
     def test_problems_beyond_the_limit_are_counted_but_not_listed(self):
         document = changed(every_kind(), put([None] * 250, "frequencies_hertz"))
         for options, listed in (({}, 20), ({"max_problems": 3}, 3), ({"max_problems": 0}, 0)):
-            report = check(json.dumps(document), **options)
-            self.assertEqual((len(report.problems), report.problem_count, report.valid), (listed, 250, False))
-            self.assertEqual(report.to_dict()["problem_count"], 250)
-        self.assertEqual(report.size.frequencies, 250)
+            error = refusal(document, **options)
+            self.assertEqual((len(error.problems), error.problem_count), (listed, 250))
+            self.assertEqual(error.to_dict()["problem_count"], 250)
+            self.assertIn("250 problem(s)", str(error))
+        self.assertEqual(error.size.frequencies, 250)
+
+    def test_error_is_an_ordinary_validation_error(self):
+        error = refusal(changed(every_kind(), put(0, "frequencies_hertz", 0)))
+        self.assertIsInstance(error, SCNSimValidationError)
+        self.assertEqual((error.kind, error.stage), ("input_package", "input_package"))
+        self.assertIn("/frequencies_hertz/0", str(error))
+        self.assertEqual(error.evidence["problem_count"], 1)
+        self.assertEqual(error.evidence["problems"][0]["code"], "invalid_value")
 
     def test_long_id_list_is_cut_and_its_length_stated(self):
         document = every_kind()
@@ -641,7 +876,7 @@ print(json.dumps([outcomes, *seen, len(reached), len(written)]))
         long = "x" * 5000
         document = changed(every_kind(), put(long, "elements", R, "nodes", 1))
         document[long] = 1
-        report = check(json.dumps(document))
+        report = refusal(document)
         cut = report.problems[1].ids[1]
         self.assertRegex(cut, "^x{100,}" + re.escape(CUT_MARK) + "$")
         self.assertEqual(report.problems[0].path, "/" + cut)
@@ -669,9 +904,10 @@ print(json.dumps([outcomes, *seen, len(reached), len(written)]))
 
             seen = set()
             for code, change, *_ in ONE_PROBLEM:
-                report = check(json.dumps(lengthen(changed(every_kind(), change))), max_problems=1000)
-                self._assert_storable(report)
-                seen.update(problem.code for problem in report.problems)
+                error = refusal(lengthen(changed(every_kind(), change)), max_problems=1000)
+                if error is not None:  # an empty name became a legal one
+                    self._assert_storable(error)
+                    seen.update(problem.code for problem in error.problems)
             self.assertGreaterEqual(seen, {code for code, *_ in ONE_PROBLEM} - {"unphysical_couplings", "invalid_name"})
 
     def test_half_a_surrogate_pair_is_refused_and_shown_as_its_escape(self):
@@ -694,7 +930,7 @@ print(json.dumps([outcomes, *seen, len(reached), len(written)]))
         longer = changed(document, lambda other: other.update({
             "nodes": [name * 900 for name in names], "F" * 1_000_000: 1}))
         for hostile in (document, longer):
-            report = check(json.dumps(hostile))
+            report = refusal(hostile)
             self.assertEqual(len(report.problems), 20)
             self.assertGreaterEqual(report.problem_count, 160)
             self._assert_storable(report)
@@ -720,14 +956,6 @@ print(json.dumps([outcomes, *seen, len(reached), len(written)]))
         # Three inductors that repel each other equally store exactly no energy at -1/2.
         self.assertFalse(stores_positive_energy([("a", "b", -0.5), ("b", "c", -0.5), ("a", "c", -0.5)]))
 
-    def test_load_and_solve_carry_the_same_report(self):
-        text = json.dumps(changed(every_kind(), put([None] * 250, "frequencies_hertz")))
-        for refuse in (load, solve):
-            with self.assertRaises(SCNSimValidationError) as caught:
-                refuse(text)
-            self.assertEqual(caught.exception.evidence["report"], check(text))
-            self.assertIn("250 problem(s)", str(caught.exception))
-
     def test_legal_names_never_collide_inside_the_plan(self):
         """A node, element and Port may share a name, also with ids that SCNSim makes itself."""
         document = every_kind()
@@ -750,7 +978,7 @@ print(json.dumps([outcomes, *seen, len(reached), len(written)]))
             {"id": "ground", "node": renamed["c"], "reference_impedance_ohm": 50},
         ]
         self.assertProblems(document)
-        self.assertEqual(solve(json.dumps(document))["ports"][1]["id"], "ground")
+        self.assertEqual(checked(document).solve()["ports"][1]["id"], "ground")
 
 
 if __name__ == "__main__":

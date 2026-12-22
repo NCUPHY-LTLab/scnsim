@@ -1,16 +1,16 @@
 """Read JSON text strictly, without losing what an ordinary parser hides.
 
-Python's parser keeps the last of two fields with the same name, accepts NaN, and refuses
-or slowly converts very long integers. A document from another system needs a plain answer
-in each case.
+Python's parser keeps the last of two fields with the same name, accepts NaN, refuses or
+slowly converts very long integers, and rounds large whole numbers written like ``1e23``. A
+document from another system needs a plain answer in each case.
 """
 
 from __future__ import annotations
 
 import json
 import math
-import sys
 from collections import Counter
+from decimal import Decimal
 
 # Every finite float is below 1.8e308, so a longer integer can never become one.
 _LONGEST_INTEGER = 310
@@ -33,18 +33,16 @@ class JsonObject(dict[str, object]):
             self.repeated = tuple(name for name, count in counts.items() if count > 1)
 
 
-def parse_json(text: str | bytes) -> object:
-    """Parse JSON text; every number that comes back is a float or fits in one."""
-    if not isinstance(text, (str, bytes)):
-        raise TypeError(
-            "a circuit document is JSON text (str, or bytes in UTF-8); "
-            "a parsed object has already lost repeated fields"
-        )
+def parse_json(content: bytes) -> object:
+    """Parse JSON in UTF-8.
+
+    Every whole number comes back as an ``int``, however it is spelled, and every other
+    number as a ``float``. An infinite float stands for a number too large for one.
+    """
     try:
-        if isinstance(text, bytes):
-            text = text.decode("utf-8")
         return json.loads(
-            text, object_pairs_hook=JsonObject, parse_int=_integer, parse_constant=_refuse_constant
+            content.decode("utf-8"),
+            object_pairs_hook=JsonObject, parse_int=_integer, parse_float=_decimal, parse_constant=_refuse_constant,
         )
     except UnicodeDecodeError as error:
         raise NotJson(f"the bytes are not UTF-8: {error.reason} at byte {error.start}") from error
@@ -55,11 +53,25 @@ def parse_json(text: str | bytes) -> object:
 
 
 def _integer(digits: str) -> int | float:
-    """Convert one integer; one too large for a float becomes infinity, which no field accepts."""
+    """Convert a number written with digits alone."""
     if len(digits) > _LONGEST_INTEGER:
         return math.inf
     value = int(digits)
-    return value if abs(value) <= sys.float_info.max else math.inf
+    try:
+        float(value)  # rounds like a number with an exponent, so both are too large from the same value on
+    except OverflowError:
+        return math.inf
+    return value
+
+
+def _decimal(text: str) -> int | float:
+    """Convert a number written with a point or an exponent."""
+    value = float(text)
+    # The exact value is only expanded when it is known to have at most 309 digits.
+    if value == 0 or math.isinf(value):
+        return value
+    exact = Decimal(text)
+    return int(exact) if exact == exact.to_integral_value() else value
 
 
 def _refuse_constant(name: str) -> object:

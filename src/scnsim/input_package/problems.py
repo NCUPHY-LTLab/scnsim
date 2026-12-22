@@ -1,6 +1,6 @@
-"""What ``check`` reports, and the limits that keep a report small enough to store.
+"""The problems of an input package, and the limits that keep their report small enough to store.
 
-A document can come from anyone, so a report must not grow with it. One problem, written by
+A package can come from anyone, so a report must not grow with it. One problem, written by
 ``json.dumps`` with its default escapes, never takes more than 3,000 bytes: the number of ids
 and the encoded size of every piece of quoted document text are limited here.
 """
@@ -13,6 +13,8 @@ from collections.abc import Sequence
 from dataclasses import asdict, dataclass
 from itertools import accumulate
 
+from ..errors import SCNSimValidationError
+
 SHOWN_IDS = 10
 # The size of one quoted text in escaped JSON, where an emoji takes 12 bytes. A problem quotes
 # at most 13 texts (10 ids, 2 in the message, 1 in the path) beside about 500 bytes of its own.
@@ -21,15 +23,15 @@ CUT_MARK = "…[shortened]"
 
 
 @dataclass(frozen=True, slots=True)
-class CircuitProblem:
-    """One problem in a circuit document.
+class InputPackageProblem:
+    """One problem in an input package.
 
     ``path`` is a JSON Pointer to the place, ``code`` a fixed word for the kind of problem,
     ``message`` an explanation for a person, and ``ids`` the nodes, elements, couplings or
     Ports involved. The wording of ``message`` may change between SCNSim versions.
 
-    Names are quoted as the document wrote them. They may hold quotation marks, HTML or
-    characters that change the direction of text, so escape them before showing them.
+    Names are quoted as the file wrote them. They may hold quotation marks, HTML or characters
+    that change the direction of text, so escape them before showing them.
     """
 
     path: str
@@ -39,38 +41,52 @@ class CircuitProblem:
 
 
 @dataclass(frozen=True, slots=True)
-class CircuitSize:
-    """How much a circuit document asks for, so that a caller can apply its own limits."""
+class InputPackageSize:
+    """How much an input package asks for, so that a caller can apply its own limits.
+
+    ``line_sections`` adds up all transmission lines, ``max_line_conductors`` is the largest
+    number of conductors in one of them, and ``s_values`` counts the complex values of S.
+    """
 
     nodes: int
     elements: int
+    couplings: int
     line_sections: int
+    max_line_conductors: int
     ports: int
     frequencies: int
     s_values: int
 
 
-@dataclass(frozen=True, slots=True)
-class CircuitReport:
-    """The answer of ``check``: the problems found and the size of the circuit.
+class InputPackageError(SCNSimValidationError):
+    """An input package was refused. The error lists the problems found in it.
 
-    ``problems`` holds at most ``max_problems`` entries while ``problem_count`` counts all
-    of them. ``size`` counts what the document lists, and is ``None`` when the document
-    could not be read far enough to count.
+    ``problems`` holds at most the requested number of :class:`InputPackageProblem` entries,
+    while ``problem_count`` counts all of them. ``size`` is ``None`` when the file could not be
+    read far enough to count. Use ``to_dict()`` to store the refusal.
     """
 
-    problems: list[CircuitProblem]
-    problem_count: int
-    size: CircuitSize | None
+    kind = "input_package"
 
-    @property
-    def valid(self) -> bool:
-        """Whether the document has no problem."""
-        return self.problem_count == 0
+    def __init__(
+        self, problems: list[InputPackageProblem], problem_count: int, size: InputPackageSize | None
+    ) -> None:
+        self.problems = problems
+        self.problem_count = problem_count
+        self.size = size
+        message = f"the input package has {problem_count} problem(s)"
+        if problems:
+            first = problems[0]
+            message += f"; the first is {first.code} at '{first.path}': {first.message}"
+        super().__init__(message, stage="input_package", evidence=self.to_dict())
 
     def to_dict(self) -> dict[str, object]:
-        """Return the whole report as plain data that JSON and UTF-8 can always encode."""
-        return {"valid": self.valid, **asdict(self)}
+        """Return the refusal as plain data that JSON and UTF-8 can always encode."""
+        return {
+            "problems": [asdict(problem) for problem in self.problems],
+            "problem_count": self.problem_count,
+            "size": None if self.size is None else asdict(self.size),
+        }
 
 
 class ProblemLog:
@@ -79,7 +95,7 @@ class ProblemLog:
     def __init__(self, max_problems: int) -> None:
         self.max_problems = max_problems
         self.count = 0
-        self.kept: list[CircuitProblem] = []
+        self.kept: list[InputPackageProblem] = []
 
     def add(
         self, path: str, code: str, message: str, *quotes: str, ids: Sequence[str] = (), field: str | None = None
@@ -99,11 +115,7 @@ class ProblemLog:
             path = f"{path}/{shown(_pointer_step(field))}"
         if len(ids) > SHOWN_IDS:
             message = f"{message} (ids lists the first {SHOWN_IDS} of {len(ids)})"
-        self.kept.append(CircuitProblem(path, code, message, [shown(name) for name in ids[:SHOWN_IDS]]))
-
-    def report(self, size: CircuitSize | None) -> CircuitReport:
-        """Close the log into the report that callers receive."""
-        return CircuitReport(self.kept, self.count, size)
+        self.kept.append(InputPackageProblem(path, code, message, [shown(name) for name in ids[:SHOWN_IDS]]))
 
 
 def shown(text: str) -> str:

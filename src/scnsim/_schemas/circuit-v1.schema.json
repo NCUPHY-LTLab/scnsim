@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:scnsim:schema:circuit-v1",
   "title": "SCNSim circuit document, version 1",
-  "description": "One circuit as plain data, in SI units. This schema covers field names, types and ranges. scnsim.circuit_document.check also finds what a schema cannot express: repeated fields, names that are used twice or not listed, matrix sizes and symmetry, missing paths to ground and impossible couplings.",
+  "description": "The content of an input package: one circuit and its frequencies as plain data, in SI units. This schema covers field names, types and ranges. scnsim.check_input_package also finds what a schema cannot express: repeated fields, names that are used twice or not listed, matrix sizes and symmetry, missing paths to ground and impossible couplings.",
   "type": "object",
   "additionalProperties": false,
   "required": [

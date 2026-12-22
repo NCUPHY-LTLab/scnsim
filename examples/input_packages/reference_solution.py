@@ -1,11 +1,11 @@
-"""An independent S matrix for circuit documents, to compare a solver against.
+"""An independent S matrix for input packages, to compare a solver against.
 
-This file reads the same JSON as ``scnsim.circuit_document`` and shares no code with SCNSim:
+This file reads the same JSON as ``scnsim.check_input_package`` and shares no code with SCNSim:
 it needs only NumPy. It writes Kirchhoff's current law for the node voltages, adds one
 current per inductor (modified nodal analysis), and closes every Port with its reference
 impedance. Time dependence is exp(-i*omega*t), so a capacitor is ``-i*omega*C``.
 
-It covers what the three example documents use: resistors, capacitors, coupled inductors
+It covers what the three example packages use: resistors, capacitors, coupled inductors
 and a lossless single-conductor line, which is solved exactly instead of in sections.
 
     python reference_solution.py two_port_unequal_impedance.json

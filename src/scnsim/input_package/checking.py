@@ -2,7 +2,7 @@
 
 The rules here are the format itself (``scnsim.circuit``, version 1): which fields exist,
 which numbers are allowed, and how nodes must connect. Physical rules that SCNSim already
-owns are asked of SCNSim, so that a circuit that passes is one that ``load`` can build.
+owns are asked of SCNSim, so that a circuit that passes is one that SCNSim can build.
 
 A problem is reported only when it is certain. When part of the wiring cannot be read, for
 example, nodes that seem unconnected are left out: they may be connected by that part.
@@ -19,7 +19,7 @@ from ..authoring.physical_values import identifier
 from .coupled_energy import stores_positive_energy
 from .line_matrices import LINE_MATRICES, matrix_refusals
 from .parsing import JsonObject, NotJson, parse_json
-from .report import CircuitReport, CircuitSize, ProblemLog
+from .problems import InputPackageSize, ProblemLog
 
 FORMAT = "scnsim.circuit"
 VERSION = 1
@@ -48,39 +48,18 @@ _COUPLING_FIELDS = ("id", "inductors", "coefficient")
 _PORT_FIELDS = ("id", "node", "reference_impedance_ohm")
 
 
-def check(text: str | bytes, *, max_problems: int = 20) -> CircuitReport:
-    """Find every problem in the JSON text of a circuit document.
+def read_circuit(content: bytes, log: ProblemLog) -> tuple[object, InputPackageSize | None]:
+    """Parse a circuit document, add its problems to ``log``, and count what it lists.
 
-    The text may come from anyone. Checking treats it as data only: it does not solve the
-    circuit, import JAX, or open anything the text names. The report lists at most
-    ``max_problems`` problems and counts all of them, and each takes at most 3,000 bytes as
-    JSON.
-
-    There is no limit on size, so the caller sets two. Limit the length of the text before
-    this call, because time and memory grow with it. Compare ``report.size`` with what your
-    machine can solve before ``load`` or ``solve``: a transmission line with a billion
-    ``sections`` takes only a few characters and is valid, but solving it would exhaust the
-    memory. A valid document can also fail to solve, for example when its values are too
-    extreme for the solver.
+    The size is ``None`` when the document cannot be read far enough to count. The document
+    itself is only fit for use when no problem was added.
     """
-    if isinstance(max_problems, bool) or not isinstance(max_problems, int):
-        raise TypeError("max_problems must be an integer")
-    if max_problems < 0:
-        raise ValueError("max_problems must not be negative")
-    return read_circuit(text, max_problems)[0]
-
-
-def read_circuit(text: str | bytes, max_problems: int = 20) -> tuple[CircuitReport, JsonObject | None]:
-    """Return the report of ``check`` together with the parsed document, if it is valid."""
-    log = ProblemLog(max_problems)
     try:
-        document = parse_json(text)
+        document = parse_json(content)
     except NotJson as error:
-        log.add("", "invalid_json", f"the text is not valid JSON: {error}")
-        return log.report(None), None
-    size = _CircuitCheck(document, log).run()
-    report = log.report(size)
-    return report, document if report.valid else None
+        log.add("", "invalid_json", f"the file is not valid JSON: {error}")
+        return None, None
+    return document, _CircuitCheck(document, log).run()
 
 
 class _Coupling(NamedTuple):
@@ -107,12 +86,13 @@ class _CircuitCheck:
         # Nodes joined through an element, in both directions.
         self.joined: dict[str, list[str]] = {GROUND: []}
         self.line_sections = 0
+        self.max_line_conductors = 0
         # Every element's node lists were readable, so an unused node is certain.
         self.terminals_read = True
         # Every element's terminals are known nodes, so a missing path to ground is certain.
         self.wiring_known = True
 
-    def run(self) -> CircuitSize | None:
+    def run(self) -> InputPackageSize | None:
         """Check the document in its own order and return its size, if it can be counted."""
         document = self.document
         if not self._is_circuit_document(document):
@@ -130,10 +110,12 @@ class _CircuitCheck:
         self._check_frequencies(frequencies)
         if None in lists.values():
             return None
-        return CircuitSize(
+        return InputPackageSize(
             nodes=len(nodes),
             elements=len(elements),
+            couplings=len(couplings),
             line_sections=self.line_sections,
+            max_line_conductors=self.max_line_conductors,
             ports=len(ports),
             frequencies=len(frequencies),
             s_values=len(ports) ** 2 * len(frequencies),
@@ -307,6 +289,7 @@ class _CircuitCheck:
         heads, tails = line.get("head_nodes"), line.get("tail_nodes")
         if not isinstance(heads, list) or not isinstance(tails, list):
             return None
+        self.max_line_conductors = max(self.max_line_conductors, len(heads), len(tails))
         if not heads:
             self.log.add(f"{path}/head_nodes", "wrong_shape", "a line needs at least one conductor", ids=owner)
             return None
@@ -321,10 +304,10 @@ class _CircuitCheck:
     def _check_sections(self, line: JsonObject, path: str, owner: Sequence[str]) -> None:
         if not self._check_positive(line, "sections", path, owner):
             return
-        if line["sections"] != int(line["sections"]):
+        if not isinstance(line["sections"], int):
             self.log.add(f"{path}/sections", "invalid_value", "expected a whole number", ids=owner)
             return
-        self.line_sections += int(line["sections"])
+        self.line_sections += line["sections"]
 
     def _check_capacitance_network(self, network: JsonObject, path: str, owner: Sequence[str]) -> None:
         # The Maxwell matrix is taken against ground, so each of its nodes counts as grounded.

@@ -12,11 +12,11 @@ import numpy as np
 
 from .. import units as u
 from ..authoring import CircuitPlan, ComponentInstance, InductiveBranchRef, PinRef, components
-from ..errors import SCNSimExecutionError, SCNSimValidationError
+from ..errors import SCNSimExecutionError
 from ..results import MatrixView
 from ..runtime import CircuitRun
 from ..specs import DirectSolveSpec
-from .checking import GROUND, read_circuit
+from .checking import GROUND
 from .line_matrices import LINE_MATRICES, conductor_names, line_rlgc, real_matrix
 from .parsing import JsonObject
 
@@ -29,60 +29,23 @@ CONVENTIONS = {
     "s_unit": "dimensionless",
 }
 
-_STAGE = "circuit_document"
+_STAGE = "input_package"
 
 
-def load(text: str | bytes) -> tuple[CircuitPlan, DirectSolveSpec]:
-    """Build the Plan and the frequency request that a circuit document describes.
-
-    There is no limit on size. For a document from someone else, first compare the ``size``
-    that ``check`` reports with your own limits.
-
-    A document with problems raises ``SCNSimValidationError``. Its ``evidence["report"]``
-    is the :class:`CircuitReport` that ``check`` returns for the same text.
-    """
-    return _build(_valid_document(text))
-
-
-def solve(text: str | bytes) -> dict[str, object]:
-    """Solve a circuit document and return its S matrix as a result document.
-
-    The result is plain data for ``json.dumps``, in the format ``scnsim.scattering``
-    version 1. It names the Ports in the order of the circuit document. A document with
-    problems raises the error of :func:`load`, and a failed solution raises another
-    ``SCNSimError``; neither returns a partial result. Solving writes no file and opens no
-    network connection.
-
-    There is no limit on size, and a document of a few hundred characters can ask for more
-    memory than any machine has, for example with a transmission line of a billion
-    ``sections``. For a document from someone else, first compare the ``size`` that ``check``
-    reports with your own limits.
-    """
-    document = _valid_document(text)
-    plan, request = _build(document)
-    run = CircuitRun(plan=plan, storage="memory")
-    try:
-        return _result_document(document, run.solve(run.original, request).s.view)
-    finally:
-        run.close()
-
-
-def _valid_document(text: str | bytes) -> JsonObject:
-    report, document = read_circuit(text)
-    if document is None:
-        first = report.problems[0]
-        raise SCNSimValidationError(
-            f"the circuit document has {report.problem_count} problem(s); "
-            f"the first is {first.code} at '{first.path}': {first.message}",
-            stage=_STAGE,
-            evidence={"report": report},
-        )
-    return document
-
-
-def _build(document: JsonObject) -> tuple[CircuitPlan, DirectSolveSpec]:
+def build_circuit(document: JsonObject) -> tuple[CircuitPlan, DirectSolveSpec]:
+    """Build the Plan and the frequency request that a document describes."""
     plan = _PlanBuilder(document).build()
     return plan, DirectSolveSpec(frequencies=_floats(document["frequencies_hertz"]) * u.hertz)
+
+
+def solve_circuit(document: JsonObject, input_id: str) -> dict[str, object]:
+    """Solve a document and describe its S matrix as a result document."""
+    plan, request = build_circuit(document)
+    run = CircuitRun(plan=plan, storage="memory")
+    try:
+        return _result_document(document, input_id, run.solve(run.original, request).s.view)
+    finally:
+        run.close()
 
 
 class _PlanBuilder:
@@ -137,7 +100,7 @@ class _PlanBuilder:
                 id=line["id"],
                 length=float(line["length_meter"]) * u.meter,
                 rlgc=line_rlgc({field: line[field] for field in LINE_MATRICES}),
-                n_sections=int(line["sections"]),
+                n_sections=line["sections"],
             )
         )
         conductors = conductor_names(len(line["head_nodes"]))
@@ -186,7 +149,7 @@ def _two_terminal_component(element: JsonObject) -> ComponentInstance:
     )
 
 
-def _result_document(document: JsonObject, scattering: MatrixView) -> dict[str, object]:
+def _result_document(document: JsonObject, input_id: str, scattering: MatrixView) -> dict[str, object]:
     """Describe the solved S matrix, after confirming that it answers this document."""
     ports = [
         {"id": port["id"], "reference_impedance_ohm": port["reference_impedance_ohm"]}
@@ -205,6 +168,7 @@ def _result_document(document: JsonObject, scattering: MatrixView) -> dict[str, 
         "version": RESULT_VERSION,
         "name": document["name"],
         "scnsim_version": version("scnsim"),
+        "source_input": {"input_id": input_id},
         "conventions": {**CONVENTIONS, "matrix_axes": list(CONVENTIONS["matrix_axes"])},
         "ports": ports,
         "frequencies_hertz": frequencies.tolist(),
