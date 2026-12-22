@@ -7,7 +7,7 @@ This page records the declared API; it does not construct this class or execute 
 
 ```json
 {
-  "doc": "Check an input package, and return it only when it has no problem.\n\nChecking neither solves the circuit nor imports JAX. A package with problems raises\n:class:`InputPackageError`, which lists at most ``max_problems`` of them and counts all.\nA file that cannot be read raises ``OSError``.\n\nGive ``expected_input_id`` whenever the file comes from someone else: a file with any\nother content is then refused. It is the ``input_id`` of the package that was approved.\n\nThere is no built-in limit on size, so set two limits of your own for such a file:\n\n1. Limit the size of the file before this call, because time and memory grow with it.\n2. Compare ``package.size`` with what your machine can solve before ``package.load()``\n   or ``package.solve()``. A transmission line with a billion ``sections`` takes only a\n   few characters and is valid, but solving it would exhaust the memory.",
+  "doc": "Check an input package, and return it only when it has no problem.\n\nChecking neither solves the circuit nor imports JAX. A package with problems raises\n:class:`InputPackageError`, which lists at most ``max_problems`` of them and counts all that\nwere found. A file that cannot be read raises ``OSError``.\n\nOne call finds every problem that can be judged on its own. A check that needs a whole group\nof values (one connected set of couplings, one line matrix, the paths to ground) runs once\nevery value in that group can be read. Until then the package is refused for the value that\ncannot be read, so a corrected file may show another problem.\n\nGive ``expected_input_id`` whenever the file comes from someone else: a file with any\nother content is then refused. It is the ``input_id`` of the package that was approved.\n\nThere is no built-in limit on size, so set two limits of your own for such a file:\n\n1. Limit the size of the file before this call, because time and memory grow with it.\n   Measure and check a finished copy that nobody else can change, because the file is\n   opened after you measured it.\n2. Compare ``package.size`` with what your machine can solve before ``package.load()``\n   or ``package.solve()``. A transmission line with a billion ``sections`` takes only a\n   few characters and is valid, but solving it would exhaust the memory.",
   "members": [],
   "public_type": "builtins.function",
   "signature": {
@@ -51,7 +51,7 @@ This page records the declared API; it does not construct this class or execute 
 ## Source provenance
 
 - `docs/agent-catalogue-cases.json` — SHA-256 `c146a25660e891e4dfa68c1a9cb5433980f8c3e5090bb25c73cfe1bcb503bb8c`
-- `docs/guides/input-packages.qmd` — SHA-256 `c81a27f33d4f07e91bfc36ee1964774786dc37b46001c60dd23cfee3ea0f42a1`
+- `docs/guides/input-packages.qmd` — SHA-256 `cfb620c5466e4f4f1a7425357c25c7c3aa3f1b243fff3691d98f1c44edcd8ad8`
 - `scripts/generate_agent_catalogue.py` — SHA-256 `22252faed99be61a0c600aedb3450b0fef791a6d0f5da9ced7a6ab719c667ef8`
 - `src/scnsim/__init__.py` — SHA-256 `65d6ed0b0890bfcddefb930121cc486e0faa847c4db3b723675b3371dc1b612e`
-- `src/scnsim/input_package/package.py` — SHA-256 `4f174c3bc31be469af89cbc5980b8197e7a6182a0f2092ffe8aed5a075b90e26`
+- `src/scnsim/input_package/package.py` — SHA-256 `1f0faf56e9767e8e8ecdbd78303175e15893720b3b2cbc3a5fc120ee7ffc4e62`

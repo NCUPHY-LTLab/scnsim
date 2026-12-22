@@ -7,7 +7,7 @@ This page records the declared API; it does not construct this class or execute 
 
 ```json
 {
-  "doc": "An input package was refused. The error lists the problems found in it.\n\n``problems`` holds at most the requested number of :class:`InputPackageProblem` entries,\nwhile ``problem_count`` counts all of them. ``size`` is ``None`` when the file could not be\nread far enough to count. Use ``to_dict()`` to store the refusal.",
+  "doc": "An input package was refused. The error lists the problems found in it.\n\n``problems`` holds at most the requested number of :class:`InputPackageProblem` entries,\nwhile ``problem_count`` counts all that were found. ``size`` is ``None`` when the file could not be\nread far enough to count. Use ``to_dict()`` to store the refusal.",
   "members": [
     {
       "doc": "Exception.add_note(note) --\nadd a note to the exception",
@@ -103,8 +103,8 @@ This page records the declared API; it does not construct this class or execute 
 ## Source provenance
 
 - `docs/agent-catalogue-cases.json` — SHA-256 `c146a25660e891e4dfa68c1a9cb5433980f8c3e5090bb25c73cfe1bcb503bb8c`
-- `docs/guides/input-packages.qmd` — SHA-256 `c81a27f33d4f07e91bfc36ee1964774786dc37b46001c60dd23cfee3ea0f42a1`
+- `docs/guides/input-packages.qmd` — SHA-256 `cfb620c5466e4f4f1a7425357c25c7c3aa3f1b243fff3691d98f1c44edcd8ad8`
 - `scripts/generate_agent_catalogue.py` — SHA-256 `22252faed99be61a0c600aedb3450b0fef791a6d0f5da9ced7a6ab719c667ef8`
 - `src/scnsim/__init__.py` — SHA-256 `65d6ed0b0890bfcddefb930121cc486e0faa847c4db3b723675b3371dc1b612e`
 - `src/scnsim/errors.py` — SHA-256 `e5e37ab806ed87f0c42dd5aa66495735bad68219b0948cba0ba8cda7ecf52f1a`
-- `src/scnsim/input_package/problems.py` — SHA-256 `b90f91b4945d4e8cac74c5c40c950733ce83ee29566a6a6f55ab7743dd543aad`
+- `src/scnsim/input_package/problems.py` — SHA-256 `9920b906c6ccf528e4a50d06fc74bb9d0143e0421181aa20c5098afeaffcbf23`
