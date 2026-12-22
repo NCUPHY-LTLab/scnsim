@@ -66,13 +66,13 @@
       "title": "BusRef public API"
     },
     {
-      "id": "catalogue/api/circuit_document",
+      "id": "catalogue/api/check_input_package",
       "kind": "api",
-      "path": "resources/catalogue/api/circuit_document.md",
-      "source_ref": "docs/reference/agent-catalogue/api/circuit_document.md",
+      "path": "resources/catalogue/api/check_input_package.md",
+      "source_ref": "docs/reference/agent-catalogue/api/check_input_package.md",
       "status": "Generated current public reference; construction observations are limited to declared inputs.",
-      "summary": "Public circuit_document declaration, signature, members and responsibility.",
-      "title": "circuit_document public API"
+      "summary": "Public check_input_package declaration, signature, members and responsibility.",
+      "title": "check_input_package public API"
     },
     {
       "id": "catalogue/api/circuitdiagramaudit",
@@ -568,6 +568,24 @@
       "status": "Generated current public reference; construction observations are limited to declared inputs.",
       "summary": "Public InMemoryStaticCapacitanceResult declaration, signature, members and responsibility.",
       "title": "InMemoryStaticCapacitanceResult public API"
+    },
+    {
+      "id": "catalogue/api/inputpackage",
+      "kind": "api",
+      "path": "resources/catalogue/api/inputpackage.md",
+      "source_ref": "docs/reference/agent-catalogue/api/inputpackage.md",
+      "status": "Generated current public reference; construction observations are limited to declared inputs.",
+      "summary": "Public InputPackage declaration, signature, members and responsibility.",
+      "title": "InputPackage public API"
+    },
+    {
+      "id": "catalogue/api/inputpackageerror",
+      "kind": "api",
+      "path": "resources/catalogue/api/inputpackageerror.md",
+      "source_ref": "docs/reference/agent-catalogue/api/inputpackageerror.md",
+      "status": "Generated current public reference; construction observations are limited to declared inputs.",
+      "summary": "Public InputPackageError declaration, signature, members and responsibility.",
+      "title": "InputPackageError public API"
     },
     {
       "id": "catalogue/api/invalidcandidatephysicalparameter",

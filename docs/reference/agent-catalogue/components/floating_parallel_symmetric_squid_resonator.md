@@ -192,8 +192,8 @@ Only these inputs were constructed. Pin names are not proof of independent elect
 
 - `docs/agent-catalogue-cases.json` — SHA-256 `c146a25660e891e4dfa68c1a9cb5433980f8c3e5090bb25c73cfe1bcb503bb8c`
 - `docs/component-authoring.qmd` — SHA-256 `dfdde78d0452fbf7364e587a879aa8a8641164d99496651d8d2902fb2506b183`
-- `scripts/generate_agent_catalogue.py` — SHA-256 `ac924a86addfeff794ae511540442a809421aa682149febeacb8786e411f452c`
-- `src/scnsim/__init__.py` — SHA-256 `c4b726a29ab8a8b9d688af43e634d104289fecbfd083dd660c2ece4d3e93cd54`
+- `scripts/generate_agent_catalogue.py` — SHA-256 `22252faed99be61a0c600aedb3450b0fef791a6d0f5da9ced7a6ab719c667ef8`
+- `src/scnsim/__init__.py` — SHA-256 `65d6ed0b0890bfcddefb930121cc486e0faa847c4db3b723675b3371dc1b612e`
 - `src/scnsim/authoring/assembly.py` — SHA-256 `da95087557c8a623bbb60654957fb8b43a1d68a68f1cf2c695effe0ecee87aa2`
 - `src/scnsim/authoring/catalogs.py` — SHA-256 `e65a5d09a7d4a2a2fbd1f20e3ea65b11b0354c6ab8d5b223a153d4debda41e9e`
 - `src/scnsim/authoring/components.py` — SHA-256 `2f09f6dc8cf0d49e0fd3d4e30dd290aad7e343fcd1926f9ea0e98a772f043338`

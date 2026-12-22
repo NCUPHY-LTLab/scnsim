@@ -53,6 +53,6 @@ This page records the declared API; it does not construct this class or execute 
 
 - `docs/agent-catalogue-cases.json` — SHA-256 `c146a25660e891e4dfa68c1a9cb5433980f8c3e5090bb25c73cfe1bcb503bb8c`
 - `docs/concepts/compilation-coordinates-and-network-views.qmd` — SHA-256 `d2859611bdd5a8cc8965defaab90354fdd572b15b5e81ed27d1bd376d9011b68`
-- `scripts/generate_agent_catalogue.py` — SHA-256 `ac924a86addfeff794ae511540442a809421aa682149febeacb8786e411f452c`
-- `src/scnsim/__init__.py` — SHA-256 `c4b726a29ab8a8b9d688af43e634d104289fecbfd083dd660c2ece4d3e93cd54`
+- `scripts/generate_agent_catalogue.py` — SHA-256 `22252faed99be61a0c600aedb3450b0fef791a6d0f5da9ced7a6ab719c667ef8`
+- `src/scnsim/__init__.py` — SHA-256 `65d6ed0b0890bfcddefb930121cc486e0faa847c4db3b723675b3371dc1b612e`
 - `src/scnsim/runtime.py` — SHA-256 `b1bc8360ba9c8867d2620e819b2c4cbe41685ef40166818fad0a61515da09b54`

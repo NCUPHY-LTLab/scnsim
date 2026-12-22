@@ -55,8 +55,8 @@ This page records the declared API; it does not construct this class or execute 
 ## Source provenance
 
 - `docs/agent-catalogue-cases.json` — SHA-256 `c146a25660e891e4dfa68c1a9cb5433980f8c3e5090bb25c73cfe1bcb503bb8c`
-- `scripts/generate_agent_catalogue.py` — SHA-256 `ac924a86addfeff794ae511540442a809421aa682149febeacb8786e411f452c`
-- `src/scnsim/__init__.py` — SHA-256 `c4b726a29ab8a8b9d688af43e634d104289fecbfd083dd660c2ece4d3e93cd54`
+- `scripts/generate_agent_catalogue.py` — SHA-256 `22252faed99be61a0c600aedb3450b0fef791a6d0f5da9ced7a6ab719c667ef8`
+- `src/scnsim/__init__.py` — SHA-256 `65d6ed0b0890bfcddefb930121cc486e0faa847c4db3b723675b3371dc1b612e`
 - `src/scnsim/results/__init__.py` — SHA-256 `ce10dcefca8a741b74af00e144e10d4c67586f4938b2186620056f70e6f9c565`
 - `src/scnsim/results/base.py` — SHA-256 `8c8943ea236c49a97ee0957f05db9c0b025db950a39244918cae431d1e7046e4`
 - `src/scnsim/results/memory_optimization.py` — SHA-256 `2229ecd1ee50dad85daacd50d1d27c3cc7ee09d1667796a8e7a68995cb13f948`
