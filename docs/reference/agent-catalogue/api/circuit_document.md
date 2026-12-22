@@ -7,7 +7,7 @@ This page records the declared API; it does not construct this class or execute 
 
 ```json
 {
-  "doc": "Circuits as plain data: check, load and solve a versioned JSON document.\n\nA circuit document (format ``scnsim.circuit``, version 1) describes elements, inductive\ncouplings, Ports and frequencies in SI units. Another system can store it, approve it and\npass it on without running any uploaded code.\n\n- :func:`check` finds every problem in the text, and never solves.\n- :func:`load` returns the ``CircuitPlan`` and ``DirectSolveSpec`` the text describes.\n- :func:`solve` returns the S matrix as a result document (format ``scnsim.scattering``).\n\nAll three take the JSON text itself, because a parsed object has already lost any field\nthat was written twice. The page \"Circuits as JSON\" in the documentation defines both\nformats; their JSON Schemas are ``scnsim/_schemas/circuit-v1.schema.json`` and\n``scnsim/_schemas/scattering-v1.schema.json``.",
+  "doc": "Circuits as plain data: check, load and solve a versioned JSON document.\n\nA circuit document (format ``scnsim.circuit``, version 1) describes elements, inductive\ncouplings, Ports and frequencies in SI units. Another system can store it, approve it and\npass it on without running any uploaded code.\n\n- :func:`check` finds every problem in the text, and never solves.\n- :func:`load` returns the ``CircuitPlan`` and ``DirectSolveSpec`` the text describes.\n- :func:`solve` returns the S matrix as a result document (format ``scnsim.scattering``).\n\nAll three take the JSON text itself, because a parsed object has already lost any field\nthat was written twice. They treat it as data from an untrusted source: nothing in it is run,\nand no name in it is used as a file, address or command. Two limits stay with the caller: the\nlength of the text before :func:`check`, and the size that :func:`check` reports before\n:func:`load` or :func:`solve`. The page \"Circuits as JSON\" in the documentation defines both\nformats; their JSON Schemas are ``scnsim/_schemas/circuit-v1.schema.json`` and\n``scnsim/_schemas/scattering-v1.schema.json``.",
   "members": [],
   "public_type": "builtins.module",
   "signature": {
@@ -22,7 +22,7 @@ This page records the declared API; it does not construct this class or execute 
 ## Source provenance
 
 - `docs/agent-catalogue-cases.json` — SHA-256 `c146a25660e891e4dfa68c1a9cb5433980f8c3e5090bb25c73cfe1bcb503bb8c`
-- `docs/guides/circuit-documents.qmd` — SHA-256 `de2609852f7d82113698f48d0f45876c18a7aad06c532dcb9aa381a3fb5f3033`
+- `docs/guides/circuit-documents.qmd` — SHA-256 `459f1c0d288808b7248249de69766c9de4f553e72e52bf4ced5155e63fda73b7`
 - `scripts/generate_agent_catalogue.py` — SHA-256 `ac924a86addfeff794ae511540442a809421aa682149febeacb8786e411f452c`
 - `src/scnsim/__init__.py` — SHA-256 `c4b726a29ab8a8b9d688af43e634d104289fecbfd083dd660c2ece4d3e93cd54`
-- `src/scnsim/circuit_document/__init__.py` — SHA-256 `c232bc24e64dd00426fde8b3e05559c88f865d51e7edcbe784ede4ea84dd8e9b`
+- `src/scnsim/circuit_document/__init__.py` — SHA-256 `eb3c75f4f4ac2234e1b352489e88e6166c3d09b8e7f70a451702c9ea7c2f0c31`
