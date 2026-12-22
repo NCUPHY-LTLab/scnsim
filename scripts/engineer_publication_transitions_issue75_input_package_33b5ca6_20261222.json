@@ -72,12 +72,16 @@
             "after_sha256": "873fbe2f277deb61b7d7a3378af0df74d1e31425b1d6314951d00426cdca799f",
             "before_sha256": "absent"
           },
+          "src/scnsim/authoring/provenance.py": {
+            "after_sha256": "d742078e33ec71840c60e3a7a609d6b651925414f7e029fe8e3233920070aba5",
+            "before_sha256": "910f7ea03f4eefea323dd578f47ff80c4c0935431341ad14c9e703dccbc68fb5"
+          },
           "src/scnsim/input_package/__init__.py": {
             "after_sha256": "0892ed666f3d5df13aef05433fc5d54f5c2bb0dff4b02c9c2d61f1fcd1cfa68b",
             "before_sha256": "absent"
           },
           "src/scnsim/input_package/checking.py": {
-            "after_sha256": "6e3349a36f3cc209515c072965c0f02918b0de010a57ca3db0fa168579e644d1",
+            "after_sha256": "1fbcc539f217a6dde6d4ad0af00b637155cf09181463a15331f1c137e6bbd945",
             "before_sha256": "absent"
           },
           "src/scnsim/input_package/content_id.py": {
@@ -85,11 +89,11 @@
             "before_sha256": "absent"
           },
           "src/scnsim/input_package/coupled_energy.py": {
-            "after_sha256": "de2f9cbdb98e7ac1fb6283b40517273bf934e381803a6bb52d8b7952df2968d5",
+            "after_sha256": "4909808181233c0609ed8ffb52b88b84a243aa96a9b29e32306006d7c3a68890",
             "before_sha256": "absent"
           },
           "src/scnsim/input_package/line_matrices.py": {
-            "after_sha256": "324973648d5dbea5cc0e5dcac81672efcc58a2e7f216c074c26ddccaf711d9ac",
+            "after_sha256": "236dc599397a22557eec715e962e00650877c1e8b601431622e4fb8124873dc7",
             "before_sha256": "absent"
           },
           "src/scnsim/input_package/package.py": {
@@ -97,15 +101,15 @@
             "before_sha256": "absent"
           },
           "src/scnsim/input_package/parsing.py": {
-            "after_sha256": "de2bf4f6ea26edd381f0affb787d1e85c46760d8e8a1756ee310d2a5736e34c1",
+            "after_sha256": "5c576653d8fe4967d6e23d9591f18ef02059966abc20af7e7ec596dcec2856df",
             "before_sha256": "absent"
           },
           "src/scnsim/input_package/problems.py": {
-            "after_sha256": "5ed8d2fc4f14a0e3bbbca3856588bc9ab1cfcb41d80d1f03f681abfa5a74adbe",
+            "after_sha256": "b90f91b4945d4e8cac74c5c40c950733ce83ee29566a6a6f55ab7743dd543aad",
             "before_sha256": "absent"
           },
           "src/scnsim/input_package/solving.py": {
-            "after_sha256": "e626660003d79a5927dad71d7650feebdee9fe8d16969b905aed7b1d6d1e80a6",
+            "after_sha256": "95a5bcf5d2ff6ee7143aa248a1d36254b3f2b86d4d24a27c670ffce2c5522e0c",
             "before_sha256": "absent"
           }
         },
@@ -145,7 +149,7 @@
       "prior_manifest_sha256": "c6b864463af7a6054819feb4ae48889c1ade5b51dff3fc506f30ab11aa9056b8",
       "prior_publication_binding_sha256": "017fe251c9f4549c617335a44aac8d47f9246d1c170008ea1933ba82094c2ddc",
       "prior_publication_rebind_sha256": "72d0162f0ab555c5b10290f45397820dc03c66258f02b0ddfec46e2b8f067677",
-      "publication_binding_sha256": "88011dfb434c7a71fb31db3c7bb5145210a75774ab3e09cf56b37b0e17f14deb"
+      "publication_binding_sha256": "1a6bb979b24b84661eef27c3d75c14ec8d4827772e934c4266b0060ac4f0cfa6"
     },
     "chapter-02-artifacts.json": {
       "artifacts": {
@@ -220,12 +224,16 @@
             "after_sha256": "873fbe2f277deb61b7d7a3378af0df74d1e31425b1d6314951d00426cdca799f",
             "before_sha256": "absent"
           },
+          "src/scnsim/authoring/provenance.py": {
+            "after_sha256": "d742078e33ec71840c60e3a7a609d6b651925414f7e029fe8e3233920070aba5",
+            "before_sha256": "910f7ea03f4eefea323dd578f47ff80c4c0935431341ad14c9e703dccbc68fb5"
+          },
           "src/scnsim/input_package/__init__.py": {
             "after_sha256": "0892ed666f3d5df13aef05433fc5d54f5c2bb0dff4b02c9c2d61f1fcd1cfa68b",
             "before_sha256": "absent"
           },
           "src/scnsim/input_package/checking.py": {
-            "after_sha256": "6e3349a36f3cc209515c072965c0f02918b0de010a57ca3db0fa168579e644d1",
+            "after_sha256": "1fbcc539f217a6dde6d4ad0af00b637155cf09181463a15331f1c137e6bbd945",
             "before_sha256": "absent"
           },
           "src/scnsim/input_package/content_id.py": {
@@ -233,11 +241,11 @@
             "before_sha256": "absent"
           },
           "src/scnsim/input_package/coupled_energy.py": {
-            "after_sha256": "de2f9cbdb98e7ac1fb6283b40517273bf934e381803a6bb52d8b7952df2968d5",
+            "after_sha256": "4909808181233c0609ed8ffb52b88b84a243aa96a9b29e32306006d7c3a68890",
             "before_sha256": "absent"
           },
           "src/scnsim/input_package/line_matrices.py": {
-            "after_sha256": "324973648d5dbea5cc0e5dcac81672efcc58a2e7f216c074c26ddccaf711d9ac",
+            "after_sha256": "236dc599397a22557eec715e962e00650877c1e8b601431622e4fb8124873dc7",
             "before_sha256": "absent"
           },
           "src/scnsim/input_package/package.py": {
@@ -245,15 +253,15 @@
             "before_sha256": "absent"
           },
           "src/scnsim/input_package/parsing.py": {
-            "after_sha256": "de2bf4f6ea26edd381f0affb787d1e85c46760d8e8a1756ee310d2a5736e34c1",
+            "after_sha256": "5c576653d8fe4967d6e23d9591f18ef02059966abc20af7e7ec596dcec2856df",
             "before_sha256": "absent"
           },
           "src/scnsim/input_package/problems.py": {
-            "after_sha256": "5ed8d2fc4f14a0e3bbbca3856588bc9ab1cfcb41d80d1f03f681abfa5a74adbe",
+            "after_sha256": "b90f91b4945d4e8cac74c5c40c950733ce83ee29566a6a6f55ab7743dd543aad",
             "before_sha256": "absent"
           },
           "src/scnsim/input_package/solving.py": {
-            "after_sha256": "e626660003d79a5927dad71d7650feebdee9fe8d16969b905aed7b1d6d1e80a6",
+            "after_sha256": "95a5bcf5d2ff6ee7143aa248a1d36254b3f2b86d4d24a27c670ffce2c5522e0c",
             "before_sha256": "absent"
           }
         },
@@ -297,7 +305,7 @@
       "prior_manifest_sha256": "30a5d732096974bc76f9f5e5189a119ce0a0443941964841ccd361460e41f699",
       "prior_publication_binding_sha256": "da43e1156b7589e6119cbdcc3465109d3ffb04a5f9c8b3b11a4ffeda9be975ac",
       "prior_publication_rebind_sha256": "8492258becf6d15d7f584ff867c0550be835af0389fe91ded4d9e94a0e743ab0",
-      "publication_binding_sha256": "172583199505591b9463baa8978fb72cc0e084047b8fbb8b43b81f14b5083306"
+      "publication_binding_sha256": "b2302f3ad0c72fecfa5d092ed776e1b54c1c7cda98e702310a89c84c33ab6d5b"
     },
     "chapter-03-artifacts.json": {
       "artifacts": {
@@ -351,12 +359,16 @@
             "after_sha256": "873fbe2f277deb61b7d7a3378af0df74d1e31425b1d6314951d00426cdca799f",
             "before_sha256": "absent"
           },
+          "src/scnsim/authoring/provenance.py": {
+            "after_sha256": "d742078e33ec71840c60e3a7a609d6b651925414f7e029fe8e3233920070aba5",
+            "before_sha256": "910f7ea03f4eefea323dd578f47ff80c4c0935431341ad14c9e703dccbc68fb5"
+          },
           "src/scnsim/input_package/__init__.py": {
             "after_sha256": "0892ed666f3d5df13aef05433fc5d54f5c2bb0dff4b02c9c2d61f1fcd1cfa68b",
             "before_sha256": "absent"
           },
           "src/scnsim/input_package/checking.py": {
-            "after_sha256": "6e3349a36f3cc209515c072965c0f02918b0de010a57ca3db0fa168579e644d1",
+            "after_sha256": "1fbcc539f217a6dde6d4ad0af00b637155cf09181463a15331f1c137e6bbd945",
             "before_sha256": "absent"
           },
           "src/scnsim/input_package/content_id.py": {
@@ -364,11 +376,11 @@
             "before_sha256": "absent"
           },
           "src/scnsim/input_package/coupled_energy.py": {
-            "after_sha256": "de2f9cbdb98e7ac1fb6283b40517273bf934e381803a6bb52d8b7952df2968d5",
+            "after_sha256": "4909808181233c0609ed8ffb52b88b84a243aa96a9b29e32306006d7c3a68890",
             "before_sha256": "absent"
           },
           "src/scnsim/input_package/line_matrices.py": {
-            "after_sha256": "324973648d5dbea5cc0e5dcac81672efcc58a2e7f216c074c26ddccaf711d9ac",
+            "after_sha256": "236dc599397a22557eec715e962e00650877c1e8b601431622e4fb8124873dc7",
             "before_sha256": "absent"
           },
           "src/scnsim/input_package/package.py": {
@@ -376,15 +388,15 @@
             "before_sha256": "absent"
           },
           "src/scnsim/input_package/parsing.py": {
-            "after_sha256": "de2bf4f6ea26edd381f0affb787d1e85c46760d8e8a1756ee310d2a5736e34c1",
+            "after_sha256": "5c576653d8fe4967d6e23d9591f18ef02059966abc20af7e7ec596dcec2856df",
             "before_sha256": "absent"
           },
           "src/scnsim/input_package/problems.py": {
-            "after_sha256": "5ed8d2fc4f14a0e3bbbca3856588bc9ab1cfcb41d80d1f03f681abfa5a74adbe",
+            "after_sha256": "b90f91b4945d4e8cac74c5c40c950733ce83ee29566a6a6f55ab7743dd543aad",
             "before_sha256": "absent"
           },
           "src/scnsim/input_package/solving.py": {
-            "after_sha256": "e626660003d79a5927dad71d7650feebdee9fe8d16969b905aed7b1d6d1e80a6",
+            "after_sha256": "95a5bcf5d2ff6ee7143aa248a1d36254b3f2b86d4d24a27c670ffce2c5522e0c",
             "before_sha256": "absent"
           }
         },
@@ -427,7 +439,7 @@
       "prior_manifest_sha256": "c6b58a60fff0a5dbeec1fe135ac78c85b2163dc0fe356b4b27bead6e8ec1207b",
       "prior_publication_binding_sha256": "487388aa24680309a5c47de7986ea4ac480ac4b86b41e728539e6d6cd286154e",
       "prior_publication_rebind_sha256": "09e136f0fdb7637abaae0b60105a3c20d6f970e4b002daea5a188a22da69e445",
-      "publication_binding_sha256": "f157ca9794820db199a6fd875e8c43aa50e65496b052307962fc4f9870d99ab6"
+      "publication_binding_sha256": "a8ca2399fc6ff0159385438387734a0a1283b69ed046619c2f1cd65c398dc3f6"
     },
     "chapter-04-artifacts.json": {
       "artifacts": {
@@ -484,12 +496,16 @@
             "after_sha256": "873fbe2f277deb61b7d7a3378af0df74d1e31425b1d6314951d00426cdca799f",
             "before_sha256": "absent"
           },
+          "src/scnsim/authoring/provenance.py": {
+            "after_sha256": "d742078e33ec71840c60e3a7a609d6b651925414f7e029fe8e3233920070aba5",
+            "before_sha256": "910f7ea03f4eefea323dd578f47ff80c4c0935431341ad14c9e703dccbc68fb5"
+          },
           "src/scnsim/input_package/__init__.py": {
             "after_sha256": "0892ed666f3d5df13aef05433fc5d54f5c2bb0dff4b02c9c2d61f1fcd1cfa68b",
             "before_sha256": "absent"
           },
           "src/scnsim/input_package/checking.py": {
-            "after_sha256": "6e3349a36f3cc209515c072965c0f02918b0de010a57ca3db0fa168579e644d1",
+            "after_sha256": "1fbcc539f217a6dde6d4ad0af00b637155cf09181463a15331f1c137e6bbd945",
             "before_sha256": "absent"
           },
           "src/scnsim/input_package/content_id.py": {
@@ -497,11 +513,11 @@
             "before_sha256": "absent"
           },
           "src/scnsim/input_package/coupled_energy.py": {
-            "after_sha256": "de2f9cbdb98e7ac1fb6283b40517273bf934e381803a6bb52d8b7952df2968d5",
+            "after_sha256": "4909808181233c0609ed8ffb52b88b84a243aa96a9b29e32306006d7c3a68890",
             "before_sha256": "absent"
           },
           "src/scnsim/input_package/line_matrices.py": {
-            "after_sha256": "324973648d5dbea5cc0e5dcac81672efcc58a2e7f216c074c26ddccaf711d9ac",
+            "after_sha256": "236dc599397a22557eec715e962e00650877c1e8b601431622e4fb8124873dc7",
             "before_sha256": "absent"
           },
           "src/scnsim/input_package/package.py": {
@@ -509,15 +525,15 @@
             "before_sha256": "absent"
           },
           "src/scnsim/input_package/parsing.py": {
-            "after_sha256": "de2bf4f6ea26edd381f0affb787d1e85c46760d8e8a1756ee310d2a5736e34c1",
+            "after_sha256": "5c576653d8fe4967d6e23d9591f18ef02059966abc20af7e7ec596dcec2856df",
             "before_sha256": "absent"
           },
           "src/scnsim/input_package/problems.py": {
-            "after_sha256": "5ed8d2fc4f14a0e3bbbca3856588bc9ab1cfcb41d80d1f03f681abfa5a74adbe",
+            "after_sha256": "b90f91b4945d4e8cac74c5c40c950733ce83ee29566a6a6f55ab7743dd543aad",
             "before_sha256": "absent"
           },
           "src/scnsim/input_package/solving.py": {
-            "after_sha256": "e626660003d79a5927dad71d7650feebdee9fe8d16969b905aed7b1d6d1e80a6",
+            "after_sha256": "95a5bcf5d2ff6ee7143aa248a1d36254b3f2b86d4d24a27c670ffce2c5522e0c",
             "before_sha256": "absent"
           }
         },
@@ -570,7 +586,7 @@
       "prior_manifest_sha256": "41a7331fa0443c3d713f1b8ee982a2d92b4eb90743be35c3376f23ed707f22b2",
       "prior_publication_binding_sha256": "0868d7e8a138fdf0c5544c4ce3b8ef1cef71c0eb09d08a8d0fc8d36765ed5b46",
       "prior_publication_rebind_sha256": "12b350447b48d1c64d0a0c5e70a3f07f7517b1d197ac8b1239bc022488f093d8",
-      "publication_binding_sha256": "9976aa1d294cacdd237b12b72cde9c71d86a1eb4b2c430281ce1ba391438ac52"
+      "publication_binding_sha256": "feacc045da120823fe3d1579ae98b37741a2878dd647927b0da1dcd478bd0ae3"
     },
     "chapter-05-artifacts.json": {
       "artifacts": {
@@ -613,12 +629,16 @@
             "after_sha256": "873fbe2f277deb61b7d7a3378af0df74d1e31425b1d6314951d00426cdca799f",
             "before_sha256": "absent"
           },
+          "src/scnsim/authoring/provenance.py": {
+            "after_sha256": "d742078e33ec71840c60e3a7a609d6b651925414f7e029fe8e3233920070aba5",
+            "before_sha256": "910f7ea03f4eefea323dd578f47ff80c4c0935431341ad14c9e703dccbc68fb5"
+          },
           "src/scnsim/input_package/__init__.py": {
             "after_sha256": "0892ed666f3d5df13aef05433fc5d54f5c2bb0dff4b02c9c2d61f1fcd1cfa68b",
             "before_sha256": "absent"
           },
           "src/scnsim/input_package/checking.py": {
-            "after_sha256": "6e3349a36f3cc209515c072965c0f02918b0de010a57ca3db0fa168579e644d1",
+            "after_sha256": "1fbcc539f217a6dde6d4ad0af00b637155cf09181463a15331f1c137e6bbd945",
             "before_sha256": "absent"
           },
           "src/scnsim/input_package/content_id.py": {
@@ -626,11 +646,11 @@
             "before_sha256": "absent"
           },
           "src/scnsim/input_package/coupled_energy.py": {
-            "after_sha256": "de2f9cbdb98e7ac1fb6283b40517273bf934e381803a6bb52d8b7952df2968d5",
+            "after_sha256": "4909808181233c0609ed8ffb52b88b84a243aa96a9b29e32306006d7c3a68890",
             "before_sha256": "absent"
           },
           "src/scnsim/input_package/line_matrices.py": {
-            "after_sha256": "324973648d5dbea5cc0e5dcac81672efcc58a2e7f216c074c26ddccaf711d9ac",
+            "after_sha256": "236dc599397a22557eec715e962e00650877c1e8b601431622e4fb8124873dc7",
             "before_sha256": "absent"
           },
           "src/scnsim/input_package/package.py": {
@@ -638,15 +658,15 @@
             "before_sha256": "absent"
           },
           "src/scnsim/input_package/parsing.py": {
-            "after_sha256": "de2bf4f6ea26edd381f0affb787d1e85c46760d8e8a1756ee310d2a5736e34c1",
+            "after_sha256": "5c576653d8fe4967d6e23d9591f18ef02059966abc20af7e7ec596dcec2856df",
             "before_sha256": "absent"
           },
           "src/scnsim/input_package/problems.py": {
-            "after_sha256": "5ed8d2fc4f14a0e3bbbca3856588bc9ab1cfcb41d80d1f03f681abfa5a74adbe",
+            "after_sha256": "b90f91b4945d4e8cac74c5c40c950733ce83ee29566a6a6f55ab7743dd543aad",
             "before_sha256": "absent"
           },
           "src/scnsim/input_package/solving.py": {
-            "after_sha256": "e626660003d79a5927dad71d7650feebdee9fe8d16969b905aed7b1d6d1e80a6",
+            "after_sha256": "95a5bcf5d2ff6ee7143aa248a1d36254b3f2b86d4d24a27c670ffce2c5522e0c",
             "before_sha256": "absent"
           }
         },
@@ -674,7 +694,7 @@
       "prior_manifest_sha256": "167dde889394f37863d747345b3afd55d638df0bd9f001b62e3b47cb96880260",
       "prior_publication_binding_sha256": "aa45b537e956336734d92922660d2acc8e35af9b1152c3220f370b093670b23c",
       "prior_publication_rebind_sha256": "8a8fa142ecfa62a07b72495205dd4979068ee8a6b2797bfd621ab2fc8d88437e",
-      "publication_binding_sha256": "36376657790089bd1c0f2a5f473896a7a1f11d50e73421461263f80283dc066b"
+      "publication_binding_sha256": "7d4e37af652af5cb18c26593ef8f93cad20521ad1dd21ff0bf612b9d256e0d49"
     },
     "chapter-06-artifacts.json": {
       "artifacts": {
@@ -729,12 +749,16 @@
             "after_sha256": "873fbe2f277deb61b7d7a3378af0df74d1e31425b1d6314951d00426cdca799f",
             "before_sha256": "absent"
           },
+          "src/scnsim/authoring/provenance.py": {
+            "after_sha256": "d742078e33ec71840c60e3a7a609d6b651925414f7e029fe8e3233920070aba5",
+            "before_sha256": "910f7ea03f4eefea323dd578f47ff80c4c0935431341ad14c9e703dccbc68fb5"
+          },
           "src/scnsim/input_package/__init__.py": {
             "after_sha256": "0892ed666f3d5df13aef05433fc5d54f5c2bb0dff4b02c9c2d61f1fcd1cfa68b",
             "before_sha256": "absent"
           },
           "src/scnsim/input_package/checking.py": {
-            "after_sha256": "6e3349a36f3cc209515c072965c0f02918b0de010a57ca3db0fa168579e644d1",
+            "after_sha256": "1fbcc539f217a6dde6d4ad0af00b637155cf09181463a15331f1c137e6bbd945",
             "before_sha256": "absent"
           },
           "src/scnsim/input_package/content_id.py": {
@@ -742,11 +766,11 @@
             "before_sha256": "absent"
           },
           "src/scnsim/input_package/coupled_energy.py": {
-            "after_sha256": "de2f9cbdb98e7ac1fb6283b40517273bf934e381803a6bb52d8b7952df2968d5",
+            "after_sha256": "4909808181233c0609ed8ffb52b88b84a243aa96a9b29e32306006d7c3a68890",
             "before_sha256": "absent"
           },
           "src/scnsim/input_package/line_matrices.py": {
-            "after_sha256": "324973648d5dbea5cc0e5dcac81672efcc58a2e7f216c074c26ddccaf711d9ac",
+            "after_sha256": "236dc599397a22557eec715e962e00650877c1e8b601431622e4fb8124873dc7",
             "before_sha256": "absent"
           },
           "src/scnsim/input_package/package.py": {
@@ -754,15 +778,15 @@
             "before_sha256": "absent"
           },
           "src/scnsim/input_package/parsing.py": {
-            "after_sha256": "de2bf4f6ea26edd381f0affb787d1e85c46760d8e8a1756ee310d2a5736e34c1",
+            "after_sha256": "5c576653d8fe4967d6e23d9591f18ef02059966abc20af7e7ec596dcec2856df",
             "before_sha256": "absent"
           },
           "src/scnsim/input_package/problems.py": {
-            "after_sha256": "5ed8d2fc4f14a0e3bbbca3856588bc9ab1cfcb41d80d1f03f681abfa5a74adbe",
+            "after_sha256": "b90f91b4945d4e8cac74c5c40c950733ce83ee29566a6a6f55ab7743dd543aad",
             "before_sha256": "absent"
           },
           "src/scnsim/input_package/solving.py": {
-            "after_sha256": "e626660003d79a5927dad71d7650feebdee9fe8d16969b905aed7b1d6d1e80a6",
+            "after_sha256": "95a5bcf5d2ff6ee7143aa248a1d36254b3f2b86d4d24a27c670ffce2c5522e0c",
             "before_sha256": "absent"
           }
         },
@@ -798,7 +822,7 @@
       "prior_manifest_sha256": "b2826605ae7a2dca751ccb653773e0d8967918a7c6afb6c5f2d5a2888bfc06b6",
       "prior_publication_binding_sha256": "0bbdf1a3b5bfd4b65a358728f9ee2f1cae8ea9daed8b57b6b54a4402bc1df0b2",
       "prior_publication_rebind_sha256": "90b3ada41f3dce3ca46c1a476d31c2da75aeb91b6ea035c97d9b37dd6fad8a39",
-      "publication_binding_sha256": "7cadf340ee5ee0cc063b863c57f723fd5bbf1f57cc6667a35b2110bb766eb780"
+      "publication_binding_sha256": "b9f9a3a24692b0ac7f613ec6d59dd0ae2a2c7e383f8a5308e967a002b88c9bd9"
     },
     "chapter-07-artifacts.json": {
       "artifacts": {
@@ -855,12 +879,16 @@
             "after_sha256": "873fbe2f277deb61b7d7a3378af0df74d1e31425b1d6314951d00426cdca799f",
             "before_sha256": "absent"
           },
+          "src/scnsim/authoring/provenance.py": {
+            "after_sha256": "d742078e33ec71840c60e3a7a609d6b651925414f7e029fe8e3233920070aba5",
+            "before_sha256": "910f7ea03f4eefea323dd578f47ff80c4c0935431341ad14c9e703dccbc68fb5"
+          },
           "src/scnsim/input_package/__init__.py": {
             "after_sha256": "0892ed666f3d5df13aef05433fc5d54f5c2bb0dff4b02c9c2d61f1fcd1cfa68b",
             "before_sha256": "absent"
           },
           "src/scnsim/input_package/checking.py": {
-            "after_sha256": "6e3349a36f3cc209515c072965c0f02918b0de010a57ca3db0fa168579e644d1",
+            "after_sha256": "1fbcc539f217a6dde6d4ad0af00b637155cf09181463a15331f1c137e6bbd945",
             "before_sha256": "absent"
           },
           "src/scnsim/input_package/content_id.py": {
@@ -868,11 +896,11 @@
             "before_sha256": "absent"
           },
           "src/scnsim/input_package/coupled_energy.py": {
-            "after_sha256": "de2f9cbdb98e7ac1fb6283b40517273bf934e381803a6bb52d8b7952df2968d5",
+            "after_sha256": "4909808181233c0609ed8ffb52b88b84a243aa96a9b29e32306006d7c3a68890",
             "before_sha256": "absent"
           },
           "src/scnsim/input_package/line_matrices.py": {
-            "after_sha256": "324973648d5dbea5cc0e5dcac81672efcc58a2e7f216c074c26ddccaf711d9ac",
+            "after_sha256": "236dc599397a22557eec715e962e00650877c1e8b601431622e4fb8124873dc7",
             "before_sha256": "absent"
           },
           "src/scnsim/input_package/package.py": {
@@ -880,15 +908,15 @@
             "before_sha256": "absent"
           },
           "src/scnsim/input_package/parsing.py": {
-            "after_sha256": "de2bf4f6ea26edd381f0affb787d1e85c46760d8e8a1756ee310d2a5736e34c1",
+            "after_sha256": "5c576653d8fe4967d6e23d9591f18ef02059966abc20af7e7ec596dcec2856df",
             "before_sha256": "absent"
           },
           "src/scnsim/input_package/problems.py": {
-            "after_sha256": "5ed8d2fc4f14a0e3bbbca3856588bc9ab1cfcb41d80d1f03f681abfa5a74adbe",
+            "after_sha256": "b90f91b4945d4e8cac74c5c40c950733ce83ee29566a6a6f55ab7743dd543aad",
             "before_sha256": "absent"
           },
           "src/scnsim/input_package/solving.py": {
-            "after_sha256": "e626660003d79a5927dad71d7650feebdee9fe8d16969b905aed7b1d6d1e80a6",
+            "after_sha256": "95a5bcf5d2ff6ee7143aa248a1d36254b3f2b86d4d24a27c670ffce2c5522e0c",
             "before_sha256": "absent"
           }
         },
@@ -937,7 +965,7 @@
       "prior_manifest_sha256": "d7d5c1c024451e3e48556e849c67be8f6aa6285e252412cdeff7c3aeb0a925c3",
       "prior_publication_binding_sha256": "f84d759e9a04b1bc405a5d801199c50403e1942f8a62a254a0a15bb59217af1e",
       "prior_publication_rebind_sha256": "eb5353fd5651e108cd2504f96522fad292a2fd993a2606e9fc834effa17229d2",
-      "publication_binding_sha256": "9f81a6c2e4fb482b16d06ab565021879243ef749835f4119caed13f04cc83ba1"
+      "publication_binding_sha256": "6e33fee8458d3b545d0ba61236dcfe4e10b00e940e66c0cd720b4b6235240dbe"
     },
     "chapter-08-artifacts.json": {
       "artifacts": {
@@ -986,12 +1014,16 @@
             "after_sha256": "873fbe2f277deb61b7d7a3378af0df74d1e31425b1d6314951d00426cdca799f",
             "before_sha256": "absent"
           },
+          "src/scnsim/authoring/provenance.py": {
+            "after_sha256": "d742078e33ec71840c60e3a7a609d6b651925414f7e029fe8e3233920070aba5",
+            "before_sha256": "910f7ea03f4eefea323dd578f47ff80c4c0935431341ad14c9e703dccbc68fb5"
+          },
           "src/scnsim/input_package/__init__.py": {
             "after_sha256": "0892ed666f3d5df13aef05433fc5d54f5c2bb0dff4b02c9c2d61f1fcd1cfa68b",
             "before_sha256": "absent"
           },
           "src/scnsim/input_package/checking.py": {
-            "after_sha256": "6e3349a36f3cc209515c072965c0f02918b0de010a57ca3db0fa168579e644d1",
+            "after_sha256": "1fbcc539f217a6dde6d4ad0af00b637155cf09181463a15331f1c137e6bbd945",
             "before_sha256": "absent"
           },
           "src/scnsim/input_package/content_id.py": {
@@ -999,11 +1031,11 @@
             "before_sha256": "absent"
           },
           "src/scnsim/input_package/coupled_energy.py": {
-            "after_sha256": "de2f9cbdb98e7ac1fb6283b40517273bf934e381803a6bb52d8b7952df2968d5",
+            "after_sha256": "4909808181233c0609ed8ffb52b88b84a243aa96a9b29e32306006d7c3a68890",
             "before_sha256": "absent"
           },
           "src/scnsim/input_package/line_matrices.py": {
-            "after_sha256": "324973648d5dbea5cc0e5dcac81672efcc58a2e7f216c074c26ddccaf711d9ac",
+            "after_sha256": "236dc599397a22557eec715e962e00650877c1e8b601431622e4fb8124873dc7",
             "before_sha256": "absent"
           },
           "src/scnsim/input_package/package.py": {
@@ -1011,15 +1043,15 @@
             "before_sha256": "absent"
           },
           "src/scnsim/input_package/parsing.py": {
-            "after_sha256": "de2bf4f6ea26edd381f0affb787d1e85c46760d8e8a1756ee310d2a5736e34c1",
+            "after_sha256": "5c576653d8fe4967d6e23d9591f18ef02059966abc20af7e7ec596dcec2856df",
             "before_sha256": "absent"
           },
           "src/scnsim/input_package/problems.py": {
-            "after_sha256": "5ed8d2fc4f14a0e3bbbca3856588bc9ab1cfcb41d80d1f03f681abfa5a74adbe",
+            "after_sha256": "b90f91b4945d4e8cac74c5c40c950733ce83ee29566a6a6f55ab7743dd543aad",
             "before_sha256": "absent"
           },
           "src/scnsim/input_package/solving.py": {
-            "after_sha256": "e626660003d79a5927dad71d7650feebdee9fe8d16969b905aed7b1d6d1e80a6",
+            "after_sha256": "95a5bcf5d2ff6ee7143aa248a1d36254b3f2b86d4d24a27c670ffce2c5522e0c",
             "before_sha256": "absent"
           }
         },
@@ -1055,7 +1087,7 @@
       "prior_manifest_sha256": "826b6f49294f2fd487e129f97337b7078589103695b17c338e5aa27836eda441",
       "prior_publication_binding_sha256": "9af0d239d5c0bdb2d0587224170ad34c82947fe96ad0092937f812b417560a13",
       "prior_publication_rebind_sha256": "aa3fb678357ccade494a48507c1292a5a1f7887653d3991493363b5b97158674",
-      "publication_binding_sha256": "46096cebb8468170be33de7b8f0a38f68ec5ade25ae8a45d41870f8dc42dca33"
+      "publication_binding_sha256": "2b2e49cbb2d2beaf9a302b20e8e719644e71edcb2c01861d63537c9ed2b9194a"
     }
   }
 }
