@@ -55,4 +55,4 @@ This page records the declared API; it does not construct this class or execute 
 - `docs/concepts/compilation-coordinates-and-network-views.qmd` — SHA-256 `d2859611bdd5a8cc8965defaab90354fdd572b15b5e81ed27d1bd376d9011b68`
 - `scripts/generate_agent_catalogue.py` — SHA-256 `22252faed99be61a0c600aedb3450b0fef791a6d0f5da9ced7a6ab719c667ef8`
 - `src/scnsim/__init__.py` — SHA-256 `65d6ed0b0890bfcddefb930121cc486e0faa847c4db3b723675b3371dc1b612e`
-- `src/scnsim/runtime.py` — SHA-256 `b1bc8360ba9c8867d2620e819b2c4cbe41685ef40166818fad0a61515da09b54`
+- `src/scnsim/runtime.py` — SHA-256 `cbc714dfeb7f480d71b3283a3d7bd06af9fc9e59f1499edd582323b51da9531d`

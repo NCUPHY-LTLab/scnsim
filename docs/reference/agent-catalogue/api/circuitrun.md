@@ -704,6 +704,58 @@ This page records the declared API; it does not construct this class or execute 
         "return_annotation": null,
         "state": "available"
       }
+    },
+    {
+      "doc": "Write what ``solve`` would solve here to a file, for another computer to solve.\n\n``ref``, ``spec`` and ``parameters`` are the arguments of :meth:`solve`. The file is an\ninput package: the circuit at one parameter point, its Ports and the frequencies, as\nplain JSON. Without ``parameters`` it holds the baseline values. The returned package\nis the one that ``scnsim.check_input_package(path)`` gives; its ``solve()`` returns the\nS matrix of :meth:`solve` in double precision, up to rounding. Nothing is solved here,\nand nothing is recorded in a Workspace.\n\nThe circuit is written as separate elements. A part of a subsystem or composite\ncomponent carries the names of its parents, as in ``feedline.left``. A node has the\nname of its bus, or of the first element pin on it when it has no bus. A line whose\nnumber of sections follows from an ``ElectricalResolution`` gets the number that this\nparameter point needs, and a coupling of exactly zero is left out.\n\nA request with no place in the format raises one ``SCNSimCapabilityError`` that lists\nevery reason: a ``ParameterSpace``, a reduced View, ``traces`` in ``spec``, a\n``nonloading_probe`` Port, a coupling to a Josephson junction, or a bus that is called\n``ground`` but is not the ground. A circuit that breaks a rule of\n``check_input_package``, such as a node with no path to ground, raises its\n``InputPackageError``. A path that already exists raises ``FileExistsError``. In every\ncase no file is written and an existing file stays as it was.",
+      "kind": "method",
+      "name": "write_input_package",
+      "signature": {
+        "parameters": [
+          {
+            "annotation": null,
+            "default": {
+              "kind": "required"
+            },
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "name": "self"
+          },
+          {
+            "annotation": "str | PathLike[str]",
+            "default": {
+              "kind": "required"
+            },
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "name": "path"
+          },
+          {
+            "annotation": "NetworkViewRef",
+            "default": {
+              "kind": "required"
+            },
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "name": "ref"
+          },
+          {
+            "annotation": "DirectSolveSpec",
+            "default": {
+              "kind": "required"
+            },
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "name": "spec"
+          },
+          {
+            "annotation": "ParameterSet | None",
+            "default": {
+              "kind": "literal",
+              "value": null
+            },
+            "kind": "KEYWORD_ONLY",
+            "name": "parameters"
+          }
+        ],
+        "return_annotation": "InputPackage",
+        "state": "available"
+      }
     }
   ],
   "public_type": "builtins.type",
@@ -784,4 +836,4 @@ This page records the declared API; it does not construct this class or execute 
 - `docs/agent-catalogue-cases.json` — SHA-256 `c146a25660e891e4dfa68c1a9cb5433980f8c3e5090bb25c73cfe1bcb503bb8c`
 - `scripts/generate_agent_catalogue.py` — SHA-256 `22252faed99be61a0c600aedb3450b0fef791a6d0f5da9ced7a6ab719c667ef8`
 - `src/scnsim/__init__.py` — SHA-256 `65d6ed0b0890bfcddefb930121cc486e0faa847c4db3b723675b3371dc1b612e`
-- `src/scnsim/runtime.py` — SHA-256 `b1bc8360ba9c8867d2620e819b2c4cbe41685ef40166818fad0a61515da09b54`
+- `src/scnsim/runtime.py` — SHA-256 `cbc714dfeb7f480d71b3283a3d7bd06af9fc9e59f1499edd582323b51da9531d`
