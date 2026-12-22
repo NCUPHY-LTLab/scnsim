@@ -17,7 +17,7 @@ from dataclasses import asdict
 from fractions import Fraction
 from hashlib import sha256
 import importlib.util
-from itertools import permutations
+from itertools import permutations, product
 import json
 import os
 from pathlib import Path
@@ -809,6 +809,12 @@ class Checking(unittest.TestCase):
                 expected.append(("unknown_inductor", "/couplings/3/inductors/1", ["k", "l9"]))
             with self.subTest(inductors, coefficient=coefficient):
                 self.assertProblems(document, *expected, *([group] if certain else []))
+        # A group is judged as a whole: x0, x1 and x2 are impossible whatever follows from x3, but
+        # their group cannot be read until the coupling of x1 and x3 is corrected.
+        self.assertProblems(changed(impossible, add(
+            "couplings", {"id": "k03", "inductors": ["x0", "x3"], "coefficient": 0.1},
+            {"id": "k13", "inductors": ["x1", "x3"], "coefficient": "x"},
+        )), ("wrong_type", "/couplings/4/coefficient", ["k13"]))
         impossible["couplings"].append(5)
         self.assertProblems(impossible, ("wrong_type", "/couplings/3", []))
 
@@ -827,6 +833,9 @@ class Checking(unittest.TestCase):
             document = changed(changed(every_kind(), change), element(T, resistance_ohm_per_meter=negative))
             with self.subTest(problem[0], path=problem[1]):
                 self.assertProblems(document, problem, resistance)
+        # One matrix is judged as a whole, so its -1 is not a finding until "x" is corrected.
+        self.assertProblems(changed(every_kind(), element(T, resistance_ohm_per_meter=[[-1, 0], [0, "x"]])),
+                            ("wrong_type", "/elements/6/resistance_ohm_per_meter/1/1", ["t1"]))
 
     def test_one_faulty_entry_hides_no_other_fault_of_a_matrix(self):
         place = "/elements/7/maxwell_capacitance_farad"
@@ -1160,6 +1169,22 @@ print(json.dumps([outcomes, *seen, len(reached), len(written)]))
         # Three inductors that oppose each other equally store exactly no energy at -1/2.
         self.assertFalse(stores_positive_energy([("a", "b", -0.5), ("b", "c", -0.5), ("a", "c", -0.5)]))
 
+    def test_order_of_the_couplings_does_not_change_the_answer(self):
+        """Nor does the order of the two names in one. Rounding must not make a difference."""
+        pairs = (("a", "b"), ("a", "c"), ("b", "c"))
+        possible = (-0.5000000000000007, -0.4999999999999991, -0.4999999999999987)
+        impossible = (-0.500000000000001, -0.49999999999999983, -0.4999999999999992)
+        for coefficients in (possible, impossible):
+            answers = [
+                stores_positive_energy(
+                    (*(pair[::-1] if swapped else pair), coefficient)
+                    for (pair, coefficient), swapped in zip(couplings, swaps))
+                for couplings in permutations(list(zip(pairs, coefficients)))
+                for swaps in product((False, True), repeat=3)
+            ]
+            self.assertEqual((len(answers), len(set(answers))), (48, 1))
+        self.assertFalse(answers[0])
+
     def test_coupled_inductors_within_rounding_of_impossible_are_refused_in_any_order(self):
         def exact_determinant(ab, ac, bc):
             ab, ac, bc = map(Fraction, (ab, ac, bc))
@@ -1178,7 +1203,7 @@ print(json.dumps([outcomes, *seen, len(reached), len(written)]))
             [{"id": "k1", "inductors": ["l1", "l2"], "coefficient": 1 - 2**-53}], "couplings")))
 
     def test_no_impossible_set_of_inductors_passes_by_rounding(self):
-        """Compare sets whose smallest eigenvalue is almost 0 with exact arithmetic."""
+        """Compare sets whose smallest eigenvalue is almost 0 with exact arithmetic, in two orders."""
         def is_possible(matrix):
             rows = [[Fraction(value) for value in row] for row in matrix.tolist()]
             for pivot, row in enumerate(rows):
@@ -1191,19 +1216,26 @@ print(json.dumps([outcomes, *seen, len(reached), len(written)]))
 
         random = np.random.default_rng(76)
         impossible = 0
+        answers = set()
         for few_partners in (16, 1):  # the second value sends most of the matrix to the dense part
             for _ in range(300):
                 size = random.integers(3, 8)
                 couplings = np.triu(random.uniform(-1, 1, (size, size)), 1)
-                couplings /= -np.linalg.eigvalsh(couplings + couplings.T)[0] * (1 + 2.0**-52)
+                # The smallest eigenvalue becomes a few roundings below or above 0.
+                couplings /= -np.linalg.eigvalsh(couplings + couplings.T)[0] * (1 + random.integers(-5, 15) * 2.0**-52)
                 if np.abs(couplings).max() >= 1:
                     continue
                 named = [(f"l{i}", f"l{j}", couplings[i, j]) for i, j in zip(*np.triu_indices(size, 1))]
+                shuffled = [(named[k][1], named[k][0], named[k][2]) for k in random.permutation(len(named))]
+                with mock.patch("scnsim.input_package.coupled_energy._FEW_PARTNERS", few_partners):
+                    answer = stores_positive_energy(named)
+                    self.assertEqual(stores_positive_energy(shuffled), answer)
+                answers.add(answer)
                 if not is_possible(np.eye(size) + couplings + couplings.T):
                     impossible += 1
-                    with mock.patch("scnsim.input_package.coupled_energy._FEW_PARTNERS", few_partners):
-                        self.assertFalse(stores_positive_energy(named))
+                    self.assertFalse(answer)
         self.assertGreater(impossible, 100)
+        self.assertEqual(answers, {True, False})
 
     def test_legal_names_never_collide_inside_the_plan(self):
         """A node, element and Port may share a name, also with ids that SCNSim makes itself."""

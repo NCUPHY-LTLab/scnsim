@@ -9,6 +9,7 @@ proof in one direction, after S. M. Rump, "Verification of positive definiteness
 Numerical Mathematics 46 (2006) 433-452, theorem 2.3 and corollary 2.4: if a factorisation
 succeeds after a bound on its own rounding errors was subtracted from the diagonal, then the
 original matrix is positive definite. A matrix within that bound of singular is refused.
+Rounding depends on the order of the calculation, so that order comes from the names alone.
 """
 
 from __future__ import annotations
@@ -70,10 +71,15 @@ def stores_positive_energy(couplings: Iterable[tuple[str, str, float]]) -> bool:
 
 
 def _coupling_matrix(couplings: Iterable[tuple[str, str, float]]) -> list[_Inductor]:
-    """Number the inductors and list, for each one, its coefficient with every partner."""
+    """Number the inductors and list, for each one, its coefficient with every partner.
+
+    Sorting makes everything that follows the same for every order of the couplings, and of the
+    two inductors in each of them.
+    """
+    ordered = sorted((*sorted((first, second)), coefficient) for first, second, coefficient in couplings)
     numbers: dict[str, int] = {}
     inductors: list[_Inductor] = []
-    for first, second, coefficient in couplings:
+    for first, second, coefficient in ordered:
         for name in (first, second):
             if name not in numbers:
                 numbers[name] = len(numbers)
