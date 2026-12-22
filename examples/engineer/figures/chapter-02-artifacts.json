@@ -467,9 +467,9 @@
     }
   },
   "publication_binding": {
-    "binding_sha256": "da43e1156b7589e6119cbdcc3465109d3ffb04a5f9c8b3b11a4ffeda9be975ac",
+    "binding_sha256": "0efa01222aafadb31c2b24fee0412517096ebccb479a6c0c37fc84e3ac938859",
     "generator_sha256": "257cf71e5553ec8fc804395bc759e60439ba58ce01fc08e15eae95f4c312f655",
-    "source_tree_sha256": "c6862ae5630737578042c95436373d53153a9996e471885384e4e05a587b0c7f"
+    "source_tree_sha256": "283f23e0ae5bb39af46f467df2adfc8d7705aea9d0f40deee1d3987dcbd6d3fa"
   },
   "publication_rebind": {
     "deltas": {
@@ -521,59 +521,47 @@
         "before_sha256": "257cf71e5553ec8fc804395bc759e60439ba58ce01fc08e15eae95f4c312f655"
       },
       "source_files": {
-        "src/scnsim/compilation/objective_program.py": {
-          "after_sha256": "d596947916a59127f28281d5f38c05a4a3f01ce3a1442ab5a5de1650de3fa313",
-          "before_sha256": "604379055aa98e9a745a08b5ce26b75056ba7820ccf7d2b3b4091312f39cd7da"
+        "src/scnsim/__init__.py": {
+          "after_sha256": "c4b726a29ab8a8b9d688af43e634d104289fecbfd083dd660c2ece4d3e93cd54",
+          "before_sha256": "a104c20953147f1fae156bebbd6a8ddf00424099db83765846a4d9a569bc6698"
         },
-        "src/scnsim/execution/config.py": {
-          "after_sha256": "a6b2fb545d6d2dae2c1735ca698205e61fdbf6a03b8ceacdd776d1082caf8282",
-          "before_sha256": "e5b660738020d5d66f174ef56782ef3eaeb900f75fd7f463b3032ef390b2011d"
+        "src/scnsim/_schemas/circuit-v1.schema.json": {
+          "after_sha256": "54f5cbdfb52ff02ecab47996e796281fa7c69fc9c9dbaa107e430b2ae1008629",
+          "before_sha256": "absent"
         },
-        "src/scnsim/execution/native_ad.py": {
-          "after_sha256": "f8d83674c0f14ffba06d151b21c0e61f7b73ac275a5715a5d3e63e644a5f17aa",
-          "before_sha256": "a2a425f9eb91bdd1052619cf851c0dd1e96490dd3492154e8c1cd9a562ed2d82"
+        "src/scnsim/_schemas/scattering-v1.schema.json": {
+          "after_sha256": "e1faa9511f789d72da0473ef056b918bede9ae6f1d826433c1497488f5289788",
+          "before_sha256": "absent"
         },
-        "src/scnsim/execution/physical_analysis.py": {
-          "after_sha256": "150d4981d5717a17833028aadf6525a76ffc14b73406884dd4e8aaefbd3c3dd8",
-          "before_sha256": "05263240263a596e6733b55067d351c6123a6706bd42c7f9522ac1f4dbbbb724"
+        "src/scnsim/circuit_document/__init__.py": {
+          "after_sha256": "c232bc24e64dd00426fde8b3e05559c88f865d51e7edcbe784ede4ea84dd8e9b",
+          "before_sha256": "absent"
         },
-        "src/scnsim/numerics/certificate_forms.py": {
-          "after_sha256": "8fd50ccb82257ec3d1fb6fb4be944742bf40d5588eeee58c6169413abb611fc9",
-          "before_sha256": "feb7576699d3184357237434ed0fb9a7188bbb4870b75288ee8b60d6ad50b738"
+        "src/scnsim/circuit_document/checking.py": {
+          "after_sha256": "2073467f870634c03eff903585dc0ce17c78bc0d537e956786aefbc94ba81b3a",
+          "before_sha256": "absent"
         },
-        "src/scnsim/numerics/certificate_transport.py": {
-          "after_sha256": "c3325d03672946e842cb523c086a70ee9e9faf9c29128143486174dc0d15863d",
-          "before_sha256": "e92148ab669cb46b995f71b9645f9ddc7520875bb8953202a374dc9945998eea"
+        "src/scnsim/circuit_document/line_matrices.py": {
+          "after_sha256": "324973648d5dbea5cc0e5dcac81672efcc58a2e7f216c074c26ddccaf711d9ac",
+          "before_sha256": "absent"
         },
-        "src/scnsim/numerics/evidence.py": {
-          "after_sha256": "238c3624207776a001e39f7b552be65ef8c976cf40466808b029633f0f496c60",
-          "before_sha256": "cb37c42104ce0db1ad203c1d8ca25937e72cc943c58be7b09f0f78d07793fc66"
+        "src/scnsim/circuit_document/parsing.py": {
+          "after_sha256": "0d9b34116e1b8adfb42ae7478f37afa7678f3aba873097c8e697b8cda007be09",
+          "before_sha256": "absent"
         },
-        "src/scnsim/numerics/frame_evidence.py": {
-          "after_sha256": "c4a731fbd0aaaa614325e6c8feddd039f6de3b25257cef2fb756908aa40dc36c",
-          "before_sha256": "c605a733b911170a1ff352c1c1f0c6b8f0df51e163b83f653e233420ac0b2f18"
+        "src/scnsim/circuit_document/report.py": {
+          "after_sha256": "0573900b65b4fba7ae5f8a89ab545ac4bd47d56f008d1d2d1b8efecbc535d4ae",
+          "before_sha256": "absent"
         },
-        "src/scnsim/numerics/native_pair.py": {
-          "after_sha256": "526374ff837a2168d66f95638922eb1d27582944ff9f14e7dbc25eadfb5c5b64",
-          "before_sha256": "9b70e4ede998c5e5763cd21bb5e653ea7b637ede682a18fae0a06c24b89df29c"
-        },
-        "src/scnsim/numerics/native_program.py": {
-          "after_sha256": "ee51873cd3dbe7d17ca18cc79bb07a5f592f96ec68718c0396c15522a08b852c",
-          "before_sha256": "706ca0acad113e330bd7141484ad79bc954149dbae803909fd5b4fab8904ba7b"
-        },
-        "src/scnsim/numerics/native_sparse.py": {
-          "after_sha256": "fcde699812a5d52c15ea94ae4204e528bad2362b2d6f8a39509059091af1b31f",
-          "before_sha256": "7ceb4613015278de0c7fec4dfe009eebb3083b3ecd6a71cab6611b3638ef15c2"
-        },
-        "src/scnsim/numerics/native_transfer.py": {
-          "after_sha256": "4ac2e12e1b9d14a2c034118ddbf18cd24cb6cec20bb2e349555967e564e917fa",
-          "before_sha256": "6dd31ec86e0cfb32086bbbe12c2c1fd4a60986aee6923572c8b5b09f252af6f6"
+        "src/scnsim/circuit_document/solving.py": {
+          "after_sha256": "fac1350d69ee39846cad27de5b88a002efafeceafef12f28336efacf0f255cca",
+          "before_sha256": "absent"
         }
       },
       "teaching_sources": {
         "scripts/engineer_publication_binding.py": {
-          "after_sha256": "0a65ebc0e52aa7a928a9fdcb11366414c90419b1f211bcb66f4c70c89fac10ff",
-          "before_sha256": "c24763da3d4a788352ae8d68542c55a96a155de608d043e21a53e04178cdd246"
+          "after_sha256": "2b4519532c1fc98af1187ff40f512eb4d28e3de1982fe8908a8fcc039eef7475",
+          "before_sha256": "0a65ebc0e52aa7a928a9fdcb11366414c90419b1f211bcb66f4c70c89fac10ff"
         }
       }
     },
@@ -604,15 +592,15 @@
         "02-optional-spaces.csv": "7d58bcca49e28ec75a5059477f35b470b55c3a9a0f814490069470e9f9fcbcf0",
         "02-optional-spaces.md": "64defe06af7fb7b0f462d3ce986ca821bf032b563ed89361a7ec384576208da1"
       },
-      "prior_publication_binding_sha256": "a0519fefc873cc4dbc68913498f700126407c23986c7e50892fb37848a2d52f5",
+      "prior_publication_binding_sha256": "da43e1156b7589e6119cbdcc3465109d3ffb04a5f9c8b3b11a4ffeda9be975ac",
       "prior_redrawn_artifacts": {},
       "source_tree_sha256": "0b9e97d815b84c86086ae471325a76f11cc7749543e1fdcbbba139894db3951f"
     },
     "kind": "reviewed_source_only_transition",
     "numerical_evidence_reused": true,
-    "prior_manifest_sha256": "7b766e3eb2d070bb37d27eb3fd706f90cecd5aa51ebaff1d2092e1843269039e",
-    "prior_publication_binding_sha256": "a0519fefc873cc4dbc68913498f700126407c23986c7e50892fb37848a2d52f5",
-    "prior_publication_rebind_sha256": "b06bbd37f15388a6d3f042c5dd9ecead7b7f4e2019d3d98cafe225c5fce487f1",
+    "prior_manifest_sha256": "30a5d732096974bc76f9f5e5189a119ce0a0443941964841ccd361460e41f699",
+    "prior_publication_binding_sha256": "da43e1156b7589e6119cbdcc3465109d3ffb04a5f9c8b3b11a4ffeda9be975ac",
+    "prior_publication_rebind_sha256": "8492258becf6d15d7f584ff867c0550be835af0389fe91ded4d9e94a0e743ab0",
     "prior_published_artifacts_retained": true,
     "publication_artifacts": {
       "02-capacitance-sweep.csv": "26b87127b7062dca1e4a644d9805460115973bd6afe4300540b741f756d0c971",
@@ -625,10 +613,10 @@
       "02-optional-spaces.csv": "7d58bcca49e28ec75a5059477f35b470b55c3a9a0f814490069470e9f9fcbcf0",
       "02-optional-spaces.md": "64defe06af7fb7b0f462d3ce986ca821bf032b563ed89361a7ec384576208da1"
     },
-    "publication_binding_sha256": "da43e1156b7589e6119cbdcc3465109d3ffb04a5f9c8b3b11a4ffeda9be975ac",
+    "publication_binding_sha256": "0efa01222aafadb31c2b24fee0412517096ebccb479a6c0c37fc84e3ac938859",
     "redrawn_artifacts": {},
     "schema": "scnsim.engineer_publication_rebind.v3",
-    "transition_id": "scnsim.issue48.switch_to_pass.a9ab4c4.20261210"
+    "transition_id": "scnsim.issue75.circuit_document.33b5ca6.20261222"
   },
   "results": {
     "capacitance_sweep": {
