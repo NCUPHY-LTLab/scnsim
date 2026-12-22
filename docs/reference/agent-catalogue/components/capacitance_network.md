@@ -162,5 +162,5 @@ Only these inputs were constructed. Pin names are not proof of independent elect
 - `src/scnsim/authoring/handles.py` — SHA-256 `3901a301d2c75e23ea220e6d831944a51a1e37c6e1179818471dbc87c0ba0574`
 - `src/scnsim/authoring/parameters.py` — SHA-256 `6a5a65913d18835fe1154e37e09f35e8ff75f4162fd536798e799e29cb1949bb`
 - `src/scnsim/authoring/physical_values.py` — SHA-256 `dfc514d0054f006c5189c3697827dcd0a510c2ec7657d2dedb7427639b070e79`
-- `src/scnsim/authoring/provenance.py` — SHA-256 `910f7ea03f4eefea323dd578f47ff80c4c0935431341ad14c9e703dccbc68fb5`
+- `src/scnsim/authoring/provenance.py` — SHA-256 `d742078e33ec71840c60e3a7a609d6b651925414f7e029fe8e3233920070aba5`
 - `src/scnsim/authoring/snapshot.py` — SHA-256 `2a1683e0fb0fccb7ba0682ae7ea031388675bd08905e51b7987e2ae6ad1b0b54`
