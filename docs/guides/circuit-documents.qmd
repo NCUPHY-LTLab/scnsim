@@ -1,0 +1,282 @@
+---
+title: "Circuits as JSON"
+subtitle: "Describe a circuit as plain data, check it, solve it and read its S matrix"
+toc-depth: 2
+---
+
+A circuit document is a circuit written as JSON. Use one when another program has to
+store, approve or pass on a circuit without running any Python that came with it. SCNSim
+checks the text, solves the circuit and returns the S matrix as a second JSON document
+that carries its own Port order, impedances and phase convention.
+
+If you write your circuit in Python yourself, a `CircuitPlan` gives you more: parameters,
+sweeps, sensitivities and optimization.
+
+## Solve a circuit from its JSON
+
+This circuit has two Ports with different reference impedances. A 20 Ω resistor and a 2 nH
+inductor lie in series between them, with one capacitor to ground after each.
+
+```json
+{
+  "format": "scnsim.circuit",
+  "version": 1,
+  "name": "two_port_unequal_impedance",
+  "nodes": ["a", "m", "b"],
+  "elements": [
+    {"id": "r1", "kind": "resistor", "nodes": ["a", "m"], "resistance_ohm": 20},
+    {"id": "c1", "kind": "capacitor", "nodes": ["m", "ground"], "capacitance_farad": 4e-13},
+    {"id": "l1", "kind": "inductor", "nodes": ["m", "b"], "inductance_henry": 2e-09},
+    {"id": "c2", "kind": "capacitor", "nodes": ["b", "ground"], "capacitance_farad": 1e-13}
+  ],
+  "couplings": [],
+  "ports": [
+    {"id": "p_in", "node": "a", "reference_impedance_ohm": 50},
+    {"id": "p_out", "node": "b", "reference_impedance_ohm": 75}
+  ],
+  "frequencies_hertz": [3000000000.0]
+}
+```
+
+Give SCNSim the text itself, as `str` or as UTF-8 `bytes`. An object that is already parsed
+is refused, because it can no longer show that a field was written twice.
+
+```python
+from pathlib import Path
+
+from scnsim import circuit_document
+
+text = Path("two_port_unequal_impedance.json").read_text(encoding="utf-8")
+
+report = circuit_document.check(text)
+for problem in report.problems:
+    print(problem.path, problem.code, problem.message)
+
+result = circuit_document.solve(text)
+```
+
+`result` is a dictionary ready for `json.dumps`. Here it is with shortened numbers:
+
+```json
+{
+  "format": "scnsim.scattering",
+  "version": 1,
+  "name": "two_port_unequal_impedance",
+  "scnsim_version": "<version of the scnsim package>",
+  "conventions": {
+    "time_dependence": "exp(-i*omega*t)",
+    "matrix_axes": ["frequency", "output_port", "input_port"],
+    "waves": "power waves, real reference impedance per port",
+    "s_unit": "dimensionless"
+  },
+  "ports": [
+    {"id": "p_in", "reference_impedance_ohm": 50},
+    {"id": "p_out", "reference_impedance_ohm": 75}
+  ],
+  "frequencies_hertz": [3000000000.0],
+  "s_real": [[[0.338531, 0.683453], [0.683453, -0.144445]]],
+  "s_imag": [[[0.090686, 0.481413], [0.481413, -0.026869]]]
+}
+```
+
+## Read the result
+
+`s_real[f][i][j]` and `s_imag[f][i][j]` belong to frequency `f`, **output** Port `i` and
+**input** Port `j`. Both Port axes follow the `ports` list, which keeps the order of the
+circuit document.
+
+```python
+import numpy as np
+
+s = np.array(result["s_real"]) + 1j * np.array(result["s_imag"])
+ports = [port["id"] for port in result["ports"]]
+from_in_to_out = s[:, ports.index("p_out"), ports.index("p_in")]
+```
+
+::: {.callout-important}
+## Many microwave tools use the opposite phase sign
+
+SCNSim uses the time dependence $e^{-i\omega t}$, so a delay adds positive phase. Many
+microwave tools, and the Touchstone files they write, use $e^{+j\omega t}$. Take the complex
+conjugate of S when you exchange data with them. Magnitudes are the same in both, so a plot
+of $|S|$ does not reveal the mistake.
+:::
+
+The waves are power waves with a real reference impedance at each Port. [Simulation
+conventions](../concepts/simulation-conventions.qmd) defines them.
+
+## Write a circuit document
+
+A document has these eight fields, and all of them are required.
+
+| Field | Content |
+|---|---|
+| `format` | `"scnsim.circuit"` |
+| `version` | `1` |
+| `name` | A name for the circuit, repeated in the result |
+| `nodes` | Every node except `ground` |
+| `elements` | The elements, as in the next table |
+| `couplings` | Mutual inductances, or an empty list |
+| `ports` | The Ports, in the order wanted in the S matrix |
+| `frequencies_hertz` | Every frequency to solve, in the order wanted in the result |
+
+**Units.** Every value is a JSON number in the SI unit named by its field. Text such as
+`"20 ohm"`, `NaN` and `Infinity` are refused.
+
+**Versions.** Version 1 has exactly the fields on this page. A new field always means a new
+version number, and SCNSim refuses the whole document when it does not know the format,
+version, element kind or any field. A document is therefore never read in part.
+
+**Names.** A name is 1 to 200 characters of text without `/`, `\` or control characters, in
+Unicode normal form NFC, which is what keyboards normally produce. Elements and couplings
+share one set of ids. Nodes and Ports each have their own, so a Port may have the same name
+as its node.
+
+**Ground.** The node `ground` always exists and is not listed in `nodes`. Every other node
+needs a path to `ground` through elements, because node voltages are measured from it. A
+coupling alone is not a path. Transmission lines and capacitance networks are defined
+against `ground`, so their nodes count as connected to it. SCNSim never adds an element for
+you: a single capacitor between two Ports is refused. On a real chip every node has some
+capacitance to ground, so write that capacitance down.
+
+### Elements
+
+Each element has an `id`, a `kind` and the fields of that kind.
+
+| `kind` | Nodes | Values |
+|---|---|---|
+| `resistor` | `nodes`, two | `resistance_ohm` |
+| `capacitor` | `nodes`, two | `capacitance_farad` |
+| `inductor` | `nodes`, two; the first is the positive end | `inductance_henry` |
+| `josephson_junction` | `nodes`, two | `josephson_inductance_henry`, `junction_capacitance_farad` |
+| `transmission_line` | `head_nodes` and `tail_nodes`, one per conductor | `length_meter`, `sections`, `resistance_ohm_per_meter`, `inductance_henry_per_meter`, `conductance_siemens_per_meter`, `capacitance_farad_per_meter` |
+| `capacitance_network` | `nodes`, two or more | `maxwell_capacitance_farad` |
+
+All single values are greater than 0, except that `junction_capacitance_farad` may be 0.
+
+- A **Josephson junction** is solved as a fixed inductance beside its capacitance. This is
+  its linear response to a very small signal; the nonlinear behaviour is not computed.
+- A **transmission line** lists its conductors in the same order in both node lists. The
+  four per-metre fields are symmetric matrices, written as a list of rows in that order; a
+  line with one conductor has 1 by 1 matrices such as `[[4e-07]]`. The line is solved as a
+  chain of `sections` equal lumped pieces, so more sections bring it closer to the exact
+  line. For the 6 mm example below, S differs from the exact line by 2.2e-3 with 20 sections
+  and by 2.2e-5 with 200.
+- A **capacitance network** holds the full Maxwell matrix against `ground`, with one row for
+  each of its nodes. A diagonal entry is the sum of all capacitance at that node, and an
+  entry off the diagonal is minus the capacitance between two nodes.
+
+### Couplings
+
+```json
+{"id": "k12", "inductors": ["l1", "l2"], "coefficient": 0.35}
+```
+
+A coupling names two inductors and a coefficient between -1 and 1 that is not 0. The sign
+counts from the first node of each inductor: a positive coefficient means that currents
+entering both first nodes support each other. Swapping the two nodes of one inductor
+therefore changes the circuit, also when one of them is `ground`.
+
+### Ports and frequencies
+
+A Port has an `id`, a `node` and a `reference_impedance_ohm`. It lies between its node and
+`ground`, so its node cannot be `ground` itself. Each node has at most one Port.
+
+Frequencies are always listed one by one. Two programs can then never disagree about the
+points of a sweep.
+
+## Check before you solve
+
+`check` finds as many problems as it can in one pass. It neither solves the circuit nor
+imports JAX, so it is fast enough for a web server. `report.valid` says whether the document
+can be loaded, and `report.to_dict()` returns the whole report as plain data for JSON. Each
+problem has four parts:
+
+```json
+{
+  "path": "/elements/2/nodes/1",
+  "code": "unknown_node",
+  "message": "'l1' refers to node 'B', which is not listed",
+  "ids": ["l1", "B"]
+}
+```
+
+`path` is a JSON Pointer, which counts list entries from 0. Let programs decide on `code`
+and `path`; the wording of `message` may improve in later releases.
+
+| Topic | Codes |
+|---|---|
+| Format | `invalid_json`, `unknown_format`, `unsupported_version`, `unknown_field`, `missing_field`, `wrong_type`, `unknown_kind` |
+| Names | `invalid_name`, `reserved_name`, `duplicate_id` |
+| Values | `invalid_value`, `wrong_shape`, `not_symmetric`, `unphysical_couplings` |
+| Wiring | `unknown_node`, `unconnected_node`, `shorted_element`, `no_path_to_ground`, `unknown_inductor`, `duplicate_coupling` |
+| Ports and frequencies | `no_ports`, `shared_port_node`, `no_frequencies` |
+
+- `invalid_json` also marks a field that is written twice in one object.
+- `wrong_type` is a value of the wrong JSON type, and `invalid_value` is a number outside its
+  allowed range. A line matrix that no passive line can have is also an `invalid_value`.
+- `wrong_shape` is a list or matrix of the wrong size.
+- `unphysical_couplings` means that every coupling is allowed on its own, but together they
+  would store negative energy. Groups of more than 2,000 coupled inductors are only tested
+  when the circuit is solved.
+
+A report stays small even when the document is hostile, so that you can store it:
+
+- `problems` lists at most `max_problems` entries, 100 unless you pass another number, and
+  `problem_count` counts all of them.
+- `ids` lists at most 20 names. When there are more, `message` gives their number.
+- Text quoted from the document is cut to 200 characters in `path`, `message` and `ids`, and
+  ends in `…[shortened]` where it was cut.
+
+With 100 problems the largest report is about 5 MB of JSON, reached only by names made of
+emoji. Pass a smaller `max_problems` if your storage allows less.
+
+### Set your own limits on size
+
+SCNSim has no built-in limit on the size of a circuit. Limit the length of the text before
+you call `check`, because checking takes longer for longer text. Then compare `report.size`
+with what your machine can solve. It counts `nodes`, `elements`, `line_sections` (over all
+lines), `ports`, `frequencies` and `s_values`, the number of complex values in the result.
+
+Reasonable first limits are 200 nodes, 500 elements, 2,000 line sections, 8 Ports, 10,001
+frequencies and 100,000 S values. On one Linux computer, circuits near a single one of these
+limits took less than half a minute and less than 1 GiB of memory; circuits near several at
+once were not measured. `line_sections` does not count conductors, and a section with several
+conductors costs much more than one with a single conductor.
+
+A valid document can still fail to solve, for example when its values are too extreme.
+`solve` then raises an `SCNSimError` and returns no partial result.
+
+## Continue in Python
+
+`load` returns the same circuit as ordinary SCNSim objects, for everything that a result
+document does not contain.
+
+```python
+from scnsim import CircuitRun
+
+plan, request = circuit_document.load(text)
+run = CircuitRun(plan=plan, storage="memory")
+answer = run.solve(run.original, request)
+```
+
+`load` and `solve` raise `SCNSimValidationError` when `check` would report a problem. The same
+report is in the error, as `error.evidence["report"]`.
+
+## Schemas and test circuits
+
+The JSON Schemas are part of the installed package, in `scnsim/_schemas`:
+
+- [`circuit-v1.schema.json`](../../src/scnsim/_schemas/circuit-v1.schema.json) for the
+  circuit document
+- [`scattering-v1.schema.json`](../../src/scnsim/_schemas/scattering-v1.schema.json) for the
+  result document
+
+An editor can use them to mark mistakes while you type. A schema covers fields, types and
+ranges, but not wiring, matrix symmetry or repeated fields, so `check` still decides.
+
+[Three example circuits](https://github.com/NCUPHY-LTLab/scnsim/tree/develop/examples/circuit_documents)
+cover unequal impedances, three Ports with a coupling, and a lossless line. The script
+`reference_solution.py` beside them calculates their S matrices with NumPy alone. Use it to
+confirm that your own program reads the Port order, the coupling sign, the impedances and
+the phase convention correctly.

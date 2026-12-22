@@ -43,3 +43,14 @@ C = [[175,  -22 ], [-22, 168 ]] pF/m
 3. 將互感圖替換為三個 1 nH 電感，兩兩耦合係數為 0.9、0.9、-0.9。完整電感矩陣不是正定矩陣，因此元件宣告必須引發 `SCNSimError`。
 
 這些元件工廠與支路展開測試不會執行非線性或諧波平衡模擬。來源：[test_component_models.py](https://github.com/NCUPHY-LTLab/scnsim/blob/codex/r2-jax-only-surface/tests/test_component_models.py)。
+
+## 如何檢查電路文件
+
+電路文件用 JSON 文字描述電路，說明見[用 JSON 描述電路](../docs/guides/circuit-documents.qmd)。三個公開範例分別是：參考阻抗不同的兩埠電路、含互感且埠不照字母排列的三埠電橋，以及無損傳輸線。
+
+1. 求解每個範例，並把 S 的每個複數元素與獨立的 NumPy 計算比較。該計算讀取同一份 JSON，不匯入 SCNSim。兩個集總電路的差異不得超過 1e-10；以 200 段求解的傳輸線，與精確傳輸線的差異不得超過 1e-4。
+2. 在獨立計算中故意弄錯：埠對調、互感正負相反、阻抗錯誤，或相位慣例相反。每一種都必須讓 S 改變超過 0.1，這樣範例才抓得到。
+3. 針對每個問題代碼，把一份合格文件改一小處。`check` 必須只回報那一個問題，而且位置與名稱都正確。
+4. 把懷有惡意的文字交給 `check`：極深的巢狀、極大的數字、特殊字元與很長的名稱。它必須永遠傳回可寫成 JSON 的小型回報。
+
+來源：[test_circuit_document.py](https://github.com/NCUPHY-LTLab/scnsim/blob/develop/tests/test_circuit_document.py)。

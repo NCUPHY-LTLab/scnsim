@@ -238,6 +238,13 @@ uv run --locked --group course-generation --extra static-export \
 when the failed-run capture is handed off; the generator never derives or
 guesses that trust anchor from the receipt it is validating.
 
+## Circuit documents
+
+`circuit_documents/` is separate from the course. It holds three circuits as
+JSON and `reference_solution.py`, which calculates their S matrices with NumPy
+alone. [Circuits as JSON](../docs/guides/circuit-documents.qmd) explains the
+format, and `tests/test_circuit_document.py` compares SCNSim with the reference.
+
 ## Former Chapter URL guides
 
 `tutorials/01_*.qmd` through `tutorials/16_*.qmd` are short no-code migration

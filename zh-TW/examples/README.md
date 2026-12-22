@@ -87,6 +87,10 @@ Workspace 同樣必須位於儲存庫外，且為新建或空資料夾。確認�
 
 `FAILED_RUN_CAPTURE_SHA256` 是交接失敗執行擷取資料時獨立保存的 SHA-256。產生器不會從正在驗證的收據推導或猜測此信任錨點。
 
+## 電路文件
+
+`circuit_documents/` 與課程無關。裡面有三個以 JSON 寫成的電路，以及只用 NumPy 計算它們 S 矩陣的 `reference_solution.py`。格式說明見[用 JSON 描述電路](../docs/guides/circuit-documents.qmd)；`tests/test_circuit_document.py` 會比較 SCNSim 與這份參考計算。
+
 ## 舊章節網址導覽
 
 `tutorials/01_*.qmd` 至 `tutorials/16_*.qmd` 是通往現行工程課程的簡短無程式碼遷移指南。它們保留公開網址，但不構成第二套課程。被取代的可執行內容、零輸出 Notebook、檢查點圖與電路圖產生器仍保留於 Git 歷史。英文[遷移圖](/en/docs/implementation/engineer-course-migration-map.html)記錄所有現行目的地。
