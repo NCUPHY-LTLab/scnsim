@@ -214,9 +214,13 @@ def _editable_catalog(identity: Mapping[str, object], package_root: Path) -> dic
     }
 
 
+# Without this option, ``git status`` may write refreshed file times into the user's index.
+_GIT = ("git", "--no-optional-locks")
+
+
 def _git_output(cwd: Path, *args: str) -> str:
     completed = subprocess.run(
-        ["git", "-C", str(cwd), *args], text=True, capture_output=True, check=False
+        [*_GIT, "-C", str(cwd), *args], text=True, capture_output=True, check=False
     )
     if completed.returncode != 0:
         raise _validation("editable SCNSim catalog requires a readable Git repository", stderr=completed.stderr.strip())
@@ -224,7 +228,7 @@ def _git_output(cwd: Path, *args: str) -> str:
 
 
 def _git_output_bytes(cwd: Path, *args: str) -> bytes:
-    completed = subprocess.run(["git", "-C", str(cwd), *args], capture_output=True, check=False)
+    completed = subprocess.run([*_GIT, "-C", str(cwd), *args], capture_output=True, check=False)
     if completed.returncode != 0:
         raise _validation("editable catalog requires a readable Git repository", stderr=completed.stderr.decode(errors="replace").strip())
     return completed.stdout
