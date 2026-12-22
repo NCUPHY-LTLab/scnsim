@@ -51,9 +51,9 @@ def solve_circuit(document: JsonObject, input_id: str) -> dict[str, object]:
 class _PlanBuilder:
     """Add every part of one valid document to a new Plan.
 
-    The ids of wires, elements and couplings share one namespace in a Plan. Each id made
-    here starts with a word for its kind followed by the document's own id, so no two
-    names of a document can collide.
+    Every name of the document stays as it is, so that the circuit can be written again as the
+    same package. A Plan also wants an id for each connection of an element, in one namespace
+    with the couplings; those ids are made here and avoid the names of the couplings.
     """
 
     def __init__(self, document: JsonObject) -> None:
@@ -62,6 +62,7 @@ class _PlanBuilder:
         self.nodes = {node: self.plan.bus(id=node) for node in document["nodes"]}
         self.nodes[GROUND] = self.plan.ground
         self.inductors: dict[str, InductiveBranchRef] = {}
+        self.structure_ids = {coupling["id"] for coupling in document["couplings"]}
 
     def build(self) -> CircuitPlan:
         """Add the elements, then the couplings between them, then the Ports in order."""
@@ -89,7 +90,8 @@ class _PlanBuilder:
         # the sign of a coupling depends on it. Never swap the two ends.
         first, second = element["nodes"]
         self.plan.series(
-            id=f"element {element['id']}", start=self.nodes[first], elements=(component,), end=self.nodes[second]
+            id=self.connection_id(f"element {element['id']}"),
+            start=self.nodes[first], elements=(component,), end=self.nodes[second],
         )
         if element["kind"] == "inductor":
             self.inductors[element["id"]] = component.inductive_branch("self")
@@ -119,15 +121,23 @@ class _PlanBuilder:
         """Join each pin to its node; a Plan grounds pins by a call of their own."""
         for index, (pin, node) in enumerate(zip(pins, nodes)):
             if node != GROUND:
-                self.plan.link(id=f"wire {index + 1} {component.id}", endpoints=(self.nodes[node], pin))
+                wire = self.connection_id(f"wire {index + 1} {component.id}")
+                self.plan.link(id=wire, endpoints=(self.nodes[node], pin))
         grounded = tuple(pin for pin, node in zip(pins, nodes) if node == GROUND)
         if grounded:
             self.plan.ground_pins(pins=grounded)
 
+    def connection_id(self, name: str) -> str:
+        """Return an id that no coupling and no other connection has."""
+        while name in self.structure_ids:
+            name += "'"
+        self.structure_ids.add(name)
+        return name
+
     def add_coupling(self, coupling: JsonObject) -> None:
         first, second = coupling["inductors"]
         self.plan.couple_inductive(
-            id=f"coupling {coupling['id']}",
+            id=coupling["id"],
             inductor_a=self.inductors[first],
             inductor_b=self.inductors[second],
             coupling_coefficient=float(coupling["coefficient"]) * u.dimensionless,

@@ -56,5 +56,7 @@ An [input package](../docs/guides/input-packages.qmd) is a circuit and its frequ
 
 6. Calculate the `input_id` of the examples and compare it with fixed values on every platform. Changing any value, node, order or frequency must change it, and formatting the file differently must not.
 7. Replace the file after the check. The content that was checked must still be the one that is solved. A file with another `input_id` than expected must be refused.
+8. Write circuits with `run.write_input_package()`, solve the files, and compare every complex entry of S with `run.solve()` of the same Run. They must agree to 1e-10. The circuits are a floating symmetric SQUID in a subsystem, with couplings of both signs to a line inductor that starts at ground; two coupled conductors whose number of sections follows from the length; and the circuit of tutorial Chapter 1. Each one uses a parameter point other than the baseline. A file that is loaded and written again must keep its `input_id`.
+9. Ask for everything that the format cannot hold. The refusal must name every reason, and a refused or interrupted write must leave no file behind.
 
-Source: [`test_input_package.py`](test_input_package.py).
+Sources: [`test_input_package.py`](test_input_package.py) and [`test_write_input_package.py`](test_write_input_package.py).

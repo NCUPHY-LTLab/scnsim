@@ -13,7 +13,7 @@ from collections.abc import Callable, Mapping, Sequence
 from contextlib import contextmanager, nullcontext
 from os import PathLike
 from types import MappingProxyType
-from typing import overload
+from typing import TYPE_CHECKING, overload
 from time import perf_counter_ns
 from weakref import ref as weakref
 from uuid import uuid4
@@ -114,6 +114,9 @@ from .specs import (
     ResponseElementSpec,
     TransferZeroSpec,
 )
+
+if TYPE_CHECKING:
+    from .input_package import InputPackage
 
 
 # Omission selects the existing cadence default; explicit None remains invalid.
@@ -510,6 +513,46 @@ class CircuitRun:
                 prepared = self._prepare_analysis(operation, ref, spec, parameters,
                                                   precision=precision)
             return self._execute(prepared, bound_spec=spec, trace=trace)
+
+    @run_activity
+    def write_input_package(
+        self,
+        path: str | PathLike[str],
+        ref: NetworkViewRef,
+        spec: DirectSolveSpec,
+        *,
+        parameters: ParameterSet | None = None,
+    ) -> InputPackage:
+        """Write what ``solve`` would solve here to a file, for another computer to solve.
+
+        ``ref``, ``spec`` and ``parameters`` are the arguments of :meth:`solve`. The file is an
+        input package: the circuit at one parameter point, its Ports and the frequencies, as
+        plain JSON. Without ``parameters`` it holds the baseline values. The returned package
+        is the one that ``scnsim.check_input_package(path)`` gives; its ``solve()`` returns the
+        S matrix of :meth:`solve` in double precision, up to rounding. Nothing is solved here,
+        and nothing is recorded in a Workspace.
+
+        The circuit is written as separate elements. A part of a subsystem or composite
+        component carries the names of its parents, as in ``feedline.left``. A node has the
+        name of its bus, or of the first element pin on it when it has no bus. A line whose
+        number of sections follows from an ``ElectricalResolution`` gets the number that this
+        parameter point needs, and a coupling of exactly zero is left out.
+
+        A request with no place in the format raises one ``SCNSimCapabilityError`` that lists
+        every reason: a ``ParameterSpace``, a reduced View, ``traces`` in ``spec``, a
+        ``nonloading_probe`` Port, a coupling to a Josephson junction, or a bus that is called
+        ``ground`` but is not the ground. A circuit that breaks a rule of
+        ``check_input_package``, such as a node with no path to ground, raises its
+        ``InputPackageError``. A path that already exists raises ``FileExistsError``. In every
+        case no file is written and an existing file stays as it was.
+        """
+        from .input_package.writing import write_circuit
+
+        self._require_ref(ref)
+        return write_circuit(
+            path, plan=self._plan_document, view=ref._lineage, spec=spec,
+            parameters=parameters, resolve_point=self._complete_parameters,
+        )
 
     @overload
     def evaluate(

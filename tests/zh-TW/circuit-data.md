@@ -57,5 +57,7 @@ C = [[175,  -22 ], [-22, 168 ]] pF/m
 
 6. 計算範例的 `input_id`，並在每個平台與固定的值比較。改變任何數值、節點、順序或頻率都必須改變它，重新排版則不得改變它。
 7. 檢查之後把檔案換掉，求解的仍必須是檢查過的內容。`input_id` 與預期不同的檔案必須被拒絕。
+8. 用 `run.write_input_package()` 寫出電路、求解檔案，再把 S 的每個複數元素與同一個 `CircuitRun` 的 `run.solve()` 比較，差異不得超過 1e-10。電路有三個：子系統裡的浮接對稱 SQUID，與一個從接地端開始的電感之間有正負兩種互感；段數隨長度決定的兩條耦合導體；以及教學第 1 章的電路。每個電路都使用不同於基準值的參數點。檔案還原之後再寫一次，`input_id` 必須不變。
+9. 要求寫出格式裝不下的每一種內容。拒絕時必須指名所有原因；被拒絕或中途失敗時，不得留下檔案。
 
-來源：[test_input_package.py](../test_input_package.py)。
+來源：[test_input_package.py](../test_input_package.py)、[test_write_input_package.py](../test_write_input_package.py)。

@@ -37,7 +37,13 @@ def check_input_package(
     """
     _require_input_id(expected_input_id)
     _require_count(max_problems)
-    content = Path(path).read_bytes()
+    return check_content(Path(path).read_bytes(), expected_input_id, max_problems)
+
+
+def check_content(
+    content: bytes, expected_input_id: str | None = None, max_problems: int = 20
+) -> InputPackage:
+    """Check the bytes of an input package, which may come from a file or be meant for one."""
     log = ProblemLog(max_problems)
     document, size = read_circuit(content, log)
     if log.count == 0:
@@ -51,6 +57,8 @@ def check_input_package(
 @dataclass(frozen=True, slots=True, init=False)
 class InputPackage:
     """An input package without problems, from :func:`check_input_package`.
+
+    ``CircuitRun.write_input_package`` returns one too, for the file it has written.
 
     ``input_id`` identifies the content: the circuit, its Ports and its frequencies. ``size``
     counts what solving it asks for. The package keeps the content that was checked and never
