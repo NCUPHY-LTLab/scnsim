@@ -167,6 +167,7 @@ from .specs import (
     SParameterTrace,
     TransferZeroSpec,
 )
+from . import circuit_document
 
 
 # Diagram declarations remain lazy at runtime so numerical consumers do not
@@ -389,6 +390,7 @@ __all__ = [
     "WorkspaceCommitIndeterminateError",
     "WorkspaceRecoveryRequiredError",
     "WorkspaceVersioningDowngradeForbidden",
+    "circuit_document",
     "components",
     "load_q2d_rlgc",
     "units",

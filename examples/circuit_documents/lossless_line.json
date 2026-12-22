@@ -1,0 +1,15 @@
+{
+  "format": "scnsim.circuit",
+  "version": 1,
+  "name": "lossless_line",
+  "nodes": ["left", "right"],
+  "elements": [
+    {"id": "line", "kind": "transmission_line", "head_nodes": ["left"], "tail_nodes": ["right"], "length_meter": 0.006, "sections": 200, "resistance_ohm_per_meter": [[0]], "inductance_henry_per_meter": [[4e-07]], "conductance_siemens_per_meter": [[0]], "capacitance_farad_per_meter": [[1.6e-10]]}
+  ],
+  "couplings": [],
+  "ports": [
+    {"id": "p_left", "node": "left", "reference_impedance_ohm": 50},
+    {"id": "p_right", "node": "right", "reference_impedance_ohm": 75}
+  ],
+  "frequencies_hertz": [3000000000.0, 3500000000.0, 4000000000.0, 4500000000.0, 5000000000.0, 5500000000.0, 6000000000.0, 6500000000.0, 7000000000.0, 7500000000.0, 8000000000.0, 8500000000.0, 9000000000.0]
+}

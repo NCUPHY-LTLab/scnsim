@@ -1,0 +1,117 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:scnsim:schema:scattering-v1",
+  "title": "SCNSim scattering result, version 1",
+  "description": "The S matrix of one solved circuit document, with everything needed to read it. s_real[f][i][j] + i*s_imag[f][i][j] is the wave leaving Port i for a unit wave entering Port j at frequencies_hertz[f].",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "format",
+    "version",
+    "name",
+    "scnsim_version",
+    "conventions",
+    "ports",
+    "frequencies_hertz",
+    "s_real",
+    "s_imag"
+  ],
+  "properties": {
+    "format": {
+      "const": "scnsim.scattering"
+    },
+    "version": {
+      "const": 1
+    },
+    "name": {
+      "type": "string",
+      "description": "The name of the circuit document."
+    },
+    "scnsim_version": {
+      "type": "string",
+      "description": "The version of the scnsim package that solved the circuit."
+    },
+    "conventions": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "time_dependence",
+        "matrix_axes",
+        "waves",
+        "s_unit"
+      ],
+      "properties": {
+        "time_dependence": {
+          "const": "exp(-i*omega*t)"
+        },
+        "matrix_axes": {
+          "const": [
+            "frequency",
+            "output_port",
+            "input_port"
+          ]
+        },
+        "waves": {
+          "const": "power waves, real reference impedance per port"
+        },
+        "s_unit": {
+          "const": "dimensionless"
+        }
+      }
+    },
+    "ports": {
+      "type": "array",
+      "description": "The Ports in the order of both matrix axes, which is their order in the circuit document.",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "reference_impedance_ohm"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "reference_impedance_ohm": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          }
+        }
+      }
+    },
+    "frequencies_hertz": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "number",
+        "exclusiveMinimum": 0
+      }
+    },
+    "s_real": {
+      "type": "array",
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          }
+        }
+      }
+    },
+    "s_imag": {
+      "type": "array",
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "format": "scnsim.circuit",
+  "version": 1,
+  "name": "two_port_unequal_impedance",
+  "nodes": ["a", "m", "b"],
+  "elements": [
+    {"id": "r1", "kind": "resistor", "nodes": ["a", "m"], "resistance_ohm": 20},
+    {"id": "c1", "kind": "capacitor", "nodes": ["m", "ground"], "capacitance_farad": 4e-13},
+    {"id": "l1", "kind": "inductor", "nodes": ["m", "b"], "inductance_henry": 2e-09},
+    {"id": "c2", "kind": "capacitor", "nodes": ["b", "ground"], "capacitance_farad": 1e-13}
+  ],
+  "couplings": [],
+  "ports": [
+    {"id": "p_in", "node": "a", "reference_impedance_ohm": 50},
+    {"id": "p_out", "node": "b", "reference_impedance_ohm": 75}
+  ],
+  "frequencies_hertz": [3000000000.0, 3500000000.0, 4000000000.0, 4500000000.0, 5000000000.0, 5500000000.0, 6000000000.0, 6500000000.0, 7000000000.0, 7500000000.0, 8000000000.0, 8500000000.0, 9000000000.0]
+}
