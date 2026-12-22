@@ -69,8 +69,8 @@ solved. `result` is a dictionary ready for `json.dumps`. Here it is with shorten
     "s_unit": "dimensionless"
   },
   "ports": [
-    {"id": "p_in", "reference_impedance_ohm": 50},
-    {"id": "p_out", "reference_impedance_ohm": 75}
+    {"id": "p_in", "reference_impedance_ohm": 50.0},
+    {"id": "p_out", "reference_impedance_ohm": 75.0}
   ],
   "frequencies_hertz": [3000000000.0],
   "s_real": [[[0.338531, 0.683453], [0.683453, -0.144445]]],
@@ -108,16 +108,24 @@ conventions](../concepts/simulation-conventions.qmd) defines them.
 
 Keep this order:
 
-1. **Limit the size of the file.** We recommend 1 MB.
+1. **Take a finished copy that only your program can change, and limit its size.** We recommend
+   1 MB. Someone else's file could still grow after you measured it.
 2. **Check it with `expected_input_id`,** the `input_id` of the package that was approved. A
    file with any other content is refused.
 3. **Compare `package.size` with your own limits.**
 4. **Solve it.**
 
 ```python
+from dataclasses import asdict
 from pathlib import Path
 
 from scnsim import InputPackageError, check_input_package
+
+LIMITS = {
+    "nodes": 200, "elements": 500, "couplings": 200,
+    "line_sections": 2_000, "max_line_conductors": 4,
+    "ports": 8, "frequencies": 10_001, "s_values": 100_000,
+}
 
 
 def solve_submitted(path, approved_id):
@@ -127,32 +135,32 @@ def solve_submitted(path, approved_id):
         package = check_input_package(path, expected_input_id=approved_id)
     except InputPackageError as error:
         return {"refused": error.to_dict()}
-    if package.size.line_sections > 2_000 or package.size.elements > 500:
-        raise ValueError(f"the circuit is too large for this computer: {package.size}")
+    for count, value in asdict(package.size).items():
+        if value > LIMITS[count]:
+            raise ValueError(f"{count} is {value}, but the limit is {LIMITS[count]}")
     return package.solve()
 ```
 
 SCNSim has no built-in limits, because the right ones depend on your machine. The size of the
 file alone is not enough: `"sections": 1000000000` is valid and takes a few characters, but
-solving that line would exhaust the memory of any computer.
+solving that line would exhaust the memory of any computer. Compare every count, because each
+of them can grow while the others stay small:
 
-`package.size` has these counts:
+| Count | Meaning |
+|---|---|
+| `nodes` | Nodes except `ground` |
+| `elements` | Elements |
+| `couplings` | Mutual inductances |
+| `line_sections` | Sections of all transmission lines together |
+| `max_line_conductors` | Conductors in the transmission line with the most |
+| `ports` | Ports |
+| `frequencies` | Frequencies |
+| `s_values` | Complex values in the result: Ports × Ports × frequencies |
 
-| Count | Meaning | Reasonable first limit |
-|---|---|---|
-| `nodes` | Nodes except `ground` | 200 |
-| `elements` | Elements | 500 |
-| `couplings` | Mutual inductances | |
-| `line_sections` | Sections of all transmission lines together | 2,000 |
-| `max_line_conductors` | Conductors in the transmission line with the most | |
-| `ports` | Ports | 8 |
-| `frequencies` | Frequencies | 10,001 |
-| `s_values` | Complex values in the result: Ports × Ports × frequencies | 100,000 |
-
-On one Linux computer, circuits near a single one of these limits took less than half a minute
-and less than 1 GiB of memory. Circuits near several at once were not measured. A section with
-several conductors costs much more than one with a single conductor: 200 sections with four
-conductors needed more memory than 2,000 sections with one.
+The limits in the example are a starting point. On one busy Linux computer, circuits near a
+single one of them took about half a minute or less, and less than 1 GiB of memory. Circuits near
+several at once can take much longer: 2,000 sections with four conductors took several times as
+long as with one.
 
 The limit on the file protects the check itself. The most demanding files of 1 MB that we could
 construct took 0.3 seconds and 120 MB of memory to check. At 10 MB, one that couples 30,000
@@ -200,7 +208,7 @@ and `path`; the wording of `message` may improve in later releases.
   allowed range. A line matrix that no passive line can have is also an `invalid_value`.
 - `wrong_shape` is a list or matrix of the wrong size.
 - `unphysical_couplings` means that every coupling is allowed on its own, but together they
-  would store negative energy.
+  would store negative energy, or are too close to that limit. See [Couplings](#couplings).
 - `input_id_mismatch` means that the file is a valid package, but not the one you expected.
 
 The error stays small whatever the file holds, so you can store it:
@@ -235,6 +243,10 @@ fields, all of them required.
 
 **Units.** Every value is a JSON number in the SI unit named by its field. Text such as
 `"20 ohm"`, `NaN` and `Infinity` are refused.
+
+**Numbers.** SCNSim calculates with the nearest double-precision number, which has about 16
+digits, and the result states that number. A number that is too large for this is refused, and
+so is one that is not 0 but would become 0, such as `1e-400`.
 
 **Versions.** Version 1 has exactly the fields on this page. A new field always means a new
 version number, and SCNSim refuses the whole document when it does not know the format,
@@ -289,6 +301,12 @@ A coupling names two inductors and a coefficient between -1 and 1 that is not 0.
 counts from the first node of each inductor: a positive coefficient means that currents
 entering both first nodes support each other. Swapping the two nodes of one inductor
 therefore changes the circuit, also when one of them is `ground`.
+
+Three or more coupled inductors must also be possible together: the stored energy has to be
+positive for every set of currents. This holds when the matrix with 1 on its diagonal and the
+coefficients elsewhere has only positive eigenvalues. SCNSim never accepts an impossible set
+because of rounding, so it also refuses a possible one whose smallest eigenvalue is almost 0:
+below about 1e-15 for three inductors, or 2e-12 for 100 that are all coupled to each other.
 
 ### Ports and frequencies
 

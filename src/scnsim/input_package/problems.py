@@ -78,6 +78,10 @@ class InputPackageError(SCNSimValidationError):
         if problems:
             first = problems[0]
             message += f"; the first is {first.code} at '{first.path}': {first.message}"
+            # The names are otherwise only in ``ids``, which a traceback does not show.
+            unnamed = [f"'{name}'" for name in first.ids if f"'{name}'" not in first.message]
+            if unnamed:
+                message += f" (ids: {', '.join(unnamed)})"
         super().__init__(message, stage="input_package", evidence=self.to_dict())
 
     def to_dict(self) -> dict[str, object]:

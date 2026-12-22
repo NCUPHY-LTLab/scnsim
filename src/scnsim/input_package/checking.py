@@ -128,11 +128,14 @@ class _CircuitCheck:
         if not self._is_object(document, "", ()):
             return False
         if document.get("format") != FORMAT:
-            self.log.add("/format", "unknown_format", f"expected '{FORMAT}'")
+            if "format" not in document.repeated:
+                self.log.add("/format", "unknown_format", f"expected '{FORMAT}'")
             return False
         version = document.get("version")
-        if not _is_number(version) or version != VERSION:
-            self.log.add("/version", "unsupported_version", f"this SCNSim reads version {VERSION}")
+        # A float is a number that is not whole, even when it was rounded to 1.0.
+        if type(version) is not int or version != VERSION:
+            if "version" not in document.repeated:
+                self.log.add("/version", "unsupported_version", f"this SCNSim reads version {VERSION}")
             return False
         return True
 
@@ -223,6 +226,8 @@ class _CircuitCheck:
                 self.kinds.setdefault(name, kind)
             if kind is None:
                 self.terminals_read = self.wiring_known = False
+                if isinstance(element, JsonObject):
+                    self._require(element, ("id", "kind"), path, owner)  # every kind has these two
                 continue
             self._check_fields(element, _ELEMENT_FIELDS[kind], path, owner)
             if kind == "transmission_line":
@@ -233,12 +238,13 @@ class _CircuitCheck:
                 self._check_two_terminal(element, path, owner, ELEMENT_VALUES[kind])
 
     def _read_kind(self, element: object, path: str, owner: Sequence[str]) -> str | None:
-        """Check the element's id and return its kind, or None when it is not a known kind."""
+        """Check the element's id and return its kind, or None when it has no known kind."""
         if not self._is_object(element, path, owner):
             return None
         self._is_new_id(element, path, taken=(self.kinds,))
+        if "id" in element.repeated:
+            self.elements_read = False  # any unknown name may be one of its two ids
         if "kind" not in element:
-            self.log.add(f"{path}/kind", "missing_field", "field 'kind' is required", ids=owner)
             return None
         kind = element["kind"]
         if self._is_text(kind, f"{path}/kind", owner):
@@ -279,10 +285,11 @@ class _CircuitCheck:
         conductors = self._conductor_count(line, path, owner)
         self._check_positive(line, "length_meter", path, owner)
         self._check_sections(line, path, owner)
-        square = [self._is_matrix(line, field, path, owner, conductors) for field in LINE_MATRICES]
-        if all(square):
-            for field, reason in matrix_refusals({name: line[name] for name in LINE_MATRICES}).items():
-                self.log.add(f"{path}/{field}", "invalid_value", f"SCNSim refuses this matrix: {reason}", ids=owner)
+        matrices = {
+            field: line[field] for field in LINE_MATRICES if self._is_matrix(line, field, path, owner, conductors)
+        }
+        for field, reason in matrix_refusals(matrices).items():
+            self.log.add(f"{path}/{field}", "invalid_value", f"SCNSim refuses this matrix: {reason}", ids=owner)
 
     def _conductor_count(self, line: JsonObject, path: str, owner: Sequence[str]) -> int | None:
         """Return how many conductors both ends of the line list, or None when they do not agree."""
@@ -326,11 +333,14 @@ class _CircuitCheck:
 
     def _check_couplings(self, couplings: list | None) -> None:
         readable: list[_Coupling] = []
+        # For each other coupling, the inductors it names for certain; empty when there are none.
+        faulty: list[tuple[str, ...]] = []
         coupled_by: dict[frozenset[str], tuple[str, ...]] = {}
         for index, coupling in enumerate(couplings or ()):
             path = f"/couplings/{index}"
             owner = _owner(coupling)
             if not self._is_object(coupling, path, owner):
+                faulty.append(())
                 continue
             if self._is_new_id(coupling, path, taken=(self.kinds, self.coupling_ids)):
                 self.coupling_ids.add(coupling["id"])
@@ -338,6 +348,7 @@ class _CircuitCheck:
             inductors = self._coupled_inductors(coupling, path, owner)
             coefficient_valid = self._check_coefficient(coupling, path, owner)
             if inductors is None:
+                faulty.append(self._certain_inductors(coupling))
                 continue
             pair = frozenset(inductors)
             if pair in coupled_by:
@@ -345,12 +356,14 @@ class _CircuitCheck:
                     f"{path}/inductors", "duplicate_coupling", "{} and {} are already coupled", *inductors,
                     ids=[*owner, *coupled_by[pair], *inductors],
                 )
+                faulty.append(inductors)
                 continue
             coupled_by[pair] = owner
             if coefficient_valid:
                 readable.append(_Coupling(owner, inductors, coupling["coefficient"]))
-        if couplings and len(readable) == len(couplings):
-            self._check_stored_energy(readable)
+            else:
+                faulty.append(inductors)
+        self._check_stored_energy(readable, faulty)
 
     def _coupled_inductors(
         self, coupling: JsonObject, path: str, owner: Sequence[str]
@@ -373,11 +386,19 @@ class _CircuitCheck:
             return None
         return names[0], names[1]
 
+    def _certain_inductors(self, coupling: JsonObject) -> tuple[str, ...]:
+        """Return the inductors that a coupling without two valid ones still names for certain."""
+        names = coupling.get("inductors")
+        if not isinstance(names, list) or len(names) != 2:
+            return ()
+        return tuple({name for name in names if isinstance(name, str) and self.kinds.get(name) == "inductor"})
+
     def _is_inductor(self, name: object, path: str, owner: Sequence[str]) -> bool:
-        if not self._is_text(name, path, owner) or not self.elements_read:
+        if not self._is_text(name, path, owner):
             return False
         if name not in self.kinds:
-            self.log.add(path, "unknown_inductor", "no element is called {}", name, ids=[*owner, name])
+            if self.elements_read:
+                self.log.add(path, "unknown_inductor", "no element is called {}", name, ids=[*owner, name])
             return False
         kind = self.kinds[name]
         # An element whose kind could not be read may be meant as an inductor.
@@ -386,7 +407,9 @@ class _CircuitCheck:
         return kind == "inductor"
 
     def _check_coefficient(self, coupling: JsonObject, path: str, owner: Sequence[str]) -> bool:
-        if not self._has_number(coupling, "coefficient", path, owner):
+        if "coefficient" not in coupling:
+            return False
+        if not self._is_finite(coupling["coefficient"], f"{path}/coefficient", owner):
             return False
         if -1 < coupling["coefficient"] < 1 and coupling["coefficient"] != 0:
             return True
@@ -395,8 +418,14 @@ class _CircuitCheck:
         )
         return False
 
-    def _check_stored_energy(self, couplings: Sequence[_Coupling]) -> None:
-        """Test that the coupled inductors store positive energy for every set of currents."""
+    def _check_stored_energy(self, couplings: Sequence[_Coupling], faulty: Sequence[tuple[str, ...]]) -> None:
+        """Test that the coupled inductors store positive energy for every set of currents.
+
+        Inductors that no coupling connects are independent, so each connected group is tested
+        alone. A group is left out when a faulty coupling may lie between two of its inductors.
+        """
+        if () in faulty:
+            return
         partners: dict[str, list[str]] = {}
         for coupling in couplings:
             first, second = coupling.inductors
@@ -407,13 +436,22 @@ class _CircuitCheck:
         couplings_in: list[list[_Coupling]] = [[] for _ in groups]
         for coupling in couplings:
             couplings_in[group_of[coupling.inductors[0]]].append(coupling)
-        for group, members in zip(groups, couplings_in):
+        undecided: set[int | None] = set()
+        for names in faulty:
+            numbers = {group_of.get(name) for name in names}
+            # A coupling between two groups cannot help either: each must also be possible alone.
+            if len(names) == 1 or len(numbers) == 1:
+                undecided |= numbers
+        for number, (group, members) in enumerate(zip(groups, couplings_in)):
+            # Two inductors may have any coefficient between -1 and 1.
+            if number in undecided or len(group) == 2:
+                continue
             if stores_positive_energy((*coupling.inductors, coupling.coefficient) for coupling in members):
                 continue
             self.log.add(
                 "/couplings", "unphysical_couplings",
                 f"the {len(members)} coupling(s) among {len(group)} inductors together allow stored energy "
-                "that is not positive; no such set of inductors exists",
+                "that is not positive, or so close to it that rounding hides the difference",
                 ids=[name for coupling in members for name in coupling.owner],
             )
 
@@ -467,23 +505,26 @@ class _CircuitCheck:
     # ---- Fields and values, wherever they occur
 
     def _is_object(self, value: object, path: str, owner: Sequence[str]) -> bool:
-        """Say whether a value is an object that can be read; one with repeated fields cannot."""
+        """Say whether a value is an object, and report the fields that it repeats."""
         if not isinstance(value, JsonObject):
             self._add_wrong_type(value, "an object", path, owner)
             return False
         for field in value.repeated:
             self.log.add(path, "invalid_json", "field {} is written more than once", field, ids=owner, field=field)
-        return not value.repeated
+        return True
 
     def _check_fields(self, value: JsonObject, required: Sequence[str], path: str, owner: Sequence[str]) -> None:
-        for field in value:
+        for field in (*value, *value.repeated):
             if field not in required:
                 self.log.add(
                     path, "unknown_field", f"field {{}} does not belong here in version {VERSION}", field,
                     ids=owner, field=field,
                 )
-        for field in required:
-            if field not in value:
+        self._require(value, required, path, owner)
+
+    def _require(self, value: JsonObject, fields: Sequence[str], path: str, owner: Sequence[str]) -> None:
+        for field in fields:
+            if field not in value and field not in value.repeated:
                 self.log.add(f"{path}/{field}", "missing_field", f"field '{field}' is required", ids=owner)
 
     def _list(self, holder: JsonObject, field: str, path: str, owner: Sequence[str]) -> list | None:
@@ -516,12 +557,17 @@ class _CircuitCheck:
         self._check_name(name, f"{path}/id")
         return True
 
-    def _has_number(self, holder: JsonObject, field: str, path: str, owner: Sequence[str]) -> bool:
-        if field not in holder:
-            return False
-        if not _is_number(holder[field]):
-            self._add_wrong_type(holder[field], "a number", f"{path}/{field}", owner)
-        return _is_number(holder[field])
+    def _is_finite(self, value: object, path: str, owner: Sequence[str]) -> bool:
+        """Say whether a value is a number that keeps its meaning as a float."""
+        if _is_finite_number(value):
+            return True
+        if type(value) not in (int, float):
+            self._add_wrong_type(value, "a number", path, owner)
+        elif math.isnan(value):
+            self.log.add(path, "invalid_value", "the number is too small; it is not 0 but would become 0", ids=owner)
+        else:
+            self.log.add(path, "invalid_value", "the number is too large", ids=owner)
+        return False
 
     def _check_positive(
         self, holder: JsonObject, field: str, path: str, owner: Sequence[str], *, zero_allowed: bool = False
@@ -532,21 +578,18 @@ class _CircuitCheck:
         )
 
     def _is_positive(self, value: object, path: str, owner: Sequence[str], *, zero_allowed: bool = False) -> bool:
-        if not _is_number(value):
-            self._add_wrong_type(value, "a number", path, owner)
-        elif not math.isfinite(value):
-            self.log.add(path, "invalid_value", "the number is too large", ids=owner)
-        elif value < 0 or (value == 0 and not zero_allowed):
-            expected = "0 or a positive number" if zero_allowed else "a number greater than 0"
-            self.log.add(path, "invalid_value", f"expected {expected}", ids=owner)
-        else:
+        if not self._is_finite(value, path, owner):
+            return False
+        if value > 0 or (value == 0 and zero_allowed):
             return True
+        expected = "0 or a positive number" if zero_allowed else "a number greater than 0"
+        self.log.add(path, "invalid_value", f"expected {expected}", ids=owner)
         return False
 
     def _is_matrix(
         self, holder: JsonObject, field: str, path: str, owner: Sequence[str], size: int | None
     ) -> bool:
-        """Say whether a field is a symmetric square matrix of finite numbers.
+        """Say whether a field is a symmetric square matrix of finite numbers, with at least one row.
 
         ``size`` is None when the nodes do not tell how large the matrix must be.
         """
@@ -555,29 +598,29 @@ class _CircuitCheck:
             return False
         place = f"{path}/{field}"
         expected = len(rows) if size is None else size
-        if len(rows) != expected or any(not isinstance(row, list) or len(row) != expected for row in rows):
+        square = len(rows) == expected and all(isinstance(row, list) and len(row) == expected for row in rows)
+        if not square:
             self.log.add(place, "wrong_shape", f"expected a {expected} by {expected} list of rows", ids=owner)
-            return False
-        entries_valid = True
-        for i, row in enumerate(rows):
-            for j, value in enumerate(row):
-                if not _is_number(value):
-                    self._add_wrong_type(value, "a number", f"{place}/{i}/{j}", owner)
-                    entries_valid = False
-                elif not math.isfinite(value):
-                    self.log.add(f"{place}/{i}/{j}", "invalid_value", "the number is too large", ids=owner)
-                    entries_valid = False
-        if not entries_valid:
+        # A large matrix is mostly in order, so its paths are only written for faulty entries.
+        finite = [
+            [
+                _is_finite_number(value) or self._is_finite(value, f"{place}/{i}/{j}", owner)
+                for j, value in enumerate(row)
+            ]
+            for i, row in enumerate(rows) if isinstance(row, list)
+        ]
+        if not square:
             return False
         for i, row in enumerate(rows):
             for j in range(i):
-                if row[j] != rows[j][i]:
+                # SCNSim compares floats, so two whole numbers with the same float are equal.
+                if finite[i][j] and finite[j][i] and float(row[j]) != float(rows[j][i]):
                     self.log.add(
                         place, "not_symmetric",
                         f"row {i}, column {j} differs from row {j}, column {i}, counting from 0", ids=owner,
                     )
                     return False
-        return size is not None
+        return expected > 0 and all(map(all, finite))
 
     def _add_wrong_type(self, value: object, expected: str, path: str, owner: Sequence[str]) -> None:
         self.log.add(path, "wrong_type", f"expected {expected}, not {_json_type(value)}", ids=owner)
@@ -622,9 +665,9 @@ def _name_fault(name: str) -> str | None:
     return None
 
 
-def _is_number(value: object) -> bool:
+def _is_finite_number(value: object) -> bool:
     # A bool is an int in Python but not a number in JSON.
-    return type(value) in (int, float)
+    return type(value) in (int, float) and math.isfinite(value)
 
 
 def _json_type(value: object) -> str:

@@ -13,9 +13,13 @@ from __future__ import annotations
 
 import ast
 from copy import copy, deepcopy
+from dataclasses import asdict
+from fractions import Fraction
 from hashlib import sha256
 import importlib.util
+from itertools import permutations
 import json
+import os
 from pathlib import Path
 import re
 import struct
@@ -24,6 +28,7 @@ import sys
 from tempfile import TemporaryDirectory
 import time
 import unittest
+from unittest import mock
 
 from jsonschema import Draft202012Validator
 import numpy as np
@@ -92,6 +97,14 @@ def refusal(content, **options):
 
 def complex_matrix(result):
     return np.array(result["s_real"]) + 1j * np.array(result["s_imag"])
+
+
+def text_with(field, number):
+    """Return ``every_kind()`` as JSON, with the first value of a field spelled as given."""
+    written, count = re.subn(
+        rf'("{field}": \[*)[-+.\de]+', lambda found: found[1] + number, json.dumps(every_kind()), count=1)
+    assert count == 1, field
+    return written
 
 
 def scattering(document):
@@ -351,6 +364,75 @@ class SolvedCases(unittest.TestCase):
                     [(port["id"], port["reference_impedance_ohm"]) for port in document["ports"]],
                 )
 
+    def test_result_states_the_numbers_that_were_used(self):
+        """2**53 + 1 has no float. A resistor of the impedance really used reflects nothing."""
+        number = 2**53 + 1
+        package = checked({
+            "format": "scnsim.circuit", "version": 1, "name": "matched", "nodes": ["a"], "couplings": [],
+            "elements": [{"id": "r", "kind": "resistor", "nodes": ["a", "ground"], "resistance_ohm": number}],
+            "ports": [{"id": "p", "node": "a", "reference_impedance_ohm": number}],
+            "frequencies_hertz": [number],
+        })
+        result = package.solve()
+        self.assertLess(np.abs(complex_matrix(result)).max(), 1e-10)
+        self.assertEqual(result["ports"][0]["reference_impedance_ohm"], 2**53)
+        self.assertEqual(result["frequencies_hertz"], [2**53])
+
+    def test_guide_handler_compares_every_count_with_a_limit(self):
+        """The handler of the guide refuses a small file with a huge answer, and never solves it."""
+        guide = (ROOT / "docs" / "guides" / "input-packages.qmd").read_text(encoding="utf-8")
+        (handler,) = (block for block in re.findall(r"```python\n(.*?)```", guide, re.S) if "def solve_submitted" in block)
+        names = {}
+        exec(handler, names)
+        solve_submitted, limits = names["solve_submitted"], names["LIMITS"]
+
+        def many_values(document):
+            document["nodes"] = [f"n{i}" for i in range(100)]
+            document["elements"] = [
+                {"id": f"r{i}", "kind": "resistor", "nodes": [f"n{i}", "ground"], "resistance_ohm": 50} for i in range(100)
+            ]
+            document["couplings"] = []
+            document["ports"] = [
+                {"id": f"p{i}", "node": f"n{i}", "reference_impedance_ohm": 50} for i in range(100)
+            ]
+            document["frequencies_hertz"] = [1e9 + i for i in range(20_000)]
+
+        with TemporaryDirectory() as folder, mock.patch.object(InputPackage, "solve", return_value="solved") as solve:
+            def submit(document):
+                path = Path(folder) / "package.json"
+                path.write_text(json.dumps(document), encoding="utf-8")
+                return solve_submitted(path, checked(document).input_id)
+
+            with self.assertRaisesRegex(ValueError, "^ports is 100,"):
+                submit(changed(every_kind(), many_values))
+            size = asdict(checked(every_kind()).size)
+            self.assertEqual(set(limits), set(size))
+            for count, value in size.items():
+                with mock.patch.dict(limits, {count: value - 1}), self.assertRaisesRegex(ValueError, f"^{count} is"):
+                    submit(every_kind())
+            solve.assert_not_called()
+            self.assertEqual(submit(every_kind()), "solved")
+
+    def test_an_editable_installation_leaves_the_git_index_alone(self):
+        """``git status`` may write new file times into the index of the person's own checkout."""
+        source = str(Path(scnsim.__file__).parent)
+        script = (
+            "import sys; from scnsim import check_input_package\n"
+            "package = check_input_package(sys.argv[1]); package.load(); package.solve()"
+        )
+        with TemporaryDirectory() as folder:
+            # A separate index file without any file times, so that Git finds all of them outdated.
+            index = Path(folder) / "index"
+            environment = {**os.environ, "GIT_INDEX_FILE": str(index)}
+            if subprocess.run(["git", "-C", source, "read-tree", "HEAD"], env=environment, capture_output=True).returncode:
+                self.skipTest("SCNSim is not installed inside a Git checkout, so it does not ask Git")
+            outdated = index.read_bytes()
+            subprocess.run([sys.executable, "-B", "-c", script, str(PACKAGES / f"{UNEQUAL}.json")],
+                           env=environment, check=True, capture_output=True)
+            self.assertEqual(index.read_bytes(), outdated)
+            subprocess.run(["git", "-C", source, "status"], env=environment, check=True, capture_output=True)
+            self.assertNotEqual(index.read_bytes(), outdated)  # an ordinary call would have written it
+
     def test_guide_shows_a_real_package_its_id_and_its_result(self):
         guide = (ROOT / "docs" / "guides" / "input-packages.qmd").read_text(encoding="utf-8")
         shown, shown_result, *_ = (json.loads(block) for block in re.findall(r"```json\n(.*?)```", guide, re.S))
@@ -604,11 +686,31 @@ class Checking(unittest.TestCase):
 
     def test_repeated_fields_are_refused_where_they_are(self):
         text = json.dumps(every_kind())
-        self.assertProblems('{"name": "x", ' + text[1:], ("invalid_json", "/name", []))
+        report = self.assertProblems('{"name": "x", ' + text[1:], ("invalid_json", "/name", []))
+        self.assertEqual(report.size.elements, 8)
         self.assertProblems(
             text.replace('"resistance_ohm": 20', '"resistance_ohm": 20, "resistance_ohm": 30'),
             ("invalid_json", "/elements/0/resistance_ohm", ["r1"]),
         )
+        for field, path in (('"format": "scnsim.circuit"', "/format"), ('"version": 1', "/version")):
+            self.assertIsNone(self.assertProblems(text.replace(field, f"{field}, {field}"),
+                                                  ("invalid_json", path, [])).size)
+
+    def test_a_repeated_field_hides_no_other_problem_and_invents_none(self):
+        text = json.dumps(changed(every_kind(), element(C, capacitance_farad=0)))
+        capacitance = ("invalid_value", "/elements/1/capacitance_farad", ["c1"])
+        self.assertProblems('{"name": "x", ' + text[1:], ("invalid_json", "/name", []), capacitance)
+        for field, path, ids in (
+            ('"kind": "capacitor"', "/elements/1/kind", ["c1"]),
+            ('"nodes": ["b", "ground"], "capacitance', "/elements/1/nodes", ["c1"]),
+            ('"nodes": ["a", "b", "c"]', "/nodes", []),
+        ):
+            repeated = text.replace(field, field.partition(', "cap')[0] + ", " + field)
+            with self.subTest(field):
+                self.assertProblems(repeated, ("invalid_json", path, ids), *([] if "kind" in field else [capacitance]))
+        # Either of the two ids may be meant, so the coupling to l1 is not a second problem.
+        self.assertProblems(json.dumps(every_kind()).replace('"id": "l1"', '"id": "l1", "id": "x"'),
+                            ("invalid_json", "/elements/2/id", []))
 
     def test_wrong_limit_is_a_mistake_of_the_caller(self):
         for limit, error in ((-1, ValueError), (True, TypeError), (2.0, TypeError)):
@@ -626,11 +728,38 @@ class Checking(unittest.TestCase):
                 with self.subTest(field, number=number[:6]):
                     self.assertProblems(
                         text.replace(field, f"{field.split(':')[0]}: {number}", 1), ("invalid_value", path, ids))
-        self.assertProblems(text.replace('"version": 1', '"version": ' + "9" * 400),
-                            ("unsupported_version", "/version", []))
-        for zero in ("0e999999999", "1e-999999999", "0." + "0" * 100_000 + "1"):
-            self.assertProblems(text.replace('"resistance_ohm": 20', f'"resistance_ohm": {zero}'),
-                                ("invalid_value", "/elements/0/resistance_ohm", ["r1"]))
+        for number in ("9" * 400, "1e-400", "1.00000000000000001", "0.99999999999999999"):
+            self.assertProblems(text_with("version", number), ("unsupported_version", "/version", []))
+
+    def test_a_number_that_would_become_zero_is_refused_in_every_field(self):
+        places = {
+            "resistance_ohm": ("/elements/0/resistance_ohm", ["r1"]),
+            "capacitance_farad": ("/elements/1/capacitance_farad", ["c1"]),
+            "inductance_henry": ("/elements/2/inductance_henry", ["l1"]),
+            "josephson_inductance_henry": ("/elements/5/josephson_inductance_henry", ["j1"]),
+            "junction_capacitance_farad": ("/elements/5/junction_capacitance_farad", ["j1"]),
+            "length_meter": ("/elements/6/length_meter", ["t1"]),
+            "sections": ("/elements/6/sections", ["t1"]),
+            "resistance_ohm_per_meter": ("/elements/6/resistance_ohm_per_meter/0/0", ["t1"]),
+            "inductance_henry_per_meter": ("/elements/6/inductance_henry_per_meter/0/0", ["t1"]),
+            "conductance_siemens_per_meter": ("/elements/6/conductance_siemens_per_meter/0/0", ["t1"]),
+            "capacitance_farad_per_meter": ("/elements/6/capacitance_farad_per_meter/0/0", ["t1"]),
+            "maxwell_capacitance_farad": ("/elements/7/maxwell_capacitance_farad/0/0", ["n1"]),
+            "coefficient": ("/couplings/0/coefficient", ["k1"]),
+            "reference_impedance_ohm": ("/ports/0/reference_impedance_ohm", ["p1"]),
+            "frequencies_hertz": ("/frequencies_hertz/0", []),
+        }
+        numbers = {field for field in re.findall(r'"(\w+)": \[*[-\d]', json.dumps(every_kind()))}
+        self.assertEqual(numbers, set(places) | {"version"})
+        for field, (path, ids) in places.items():
+            for number in ("1e-400", "-1e-400", "2.4e-324", "1e-999999999", "0." + "0" * 100_000 + "1"):
+                with self.subTest(field, number=number[:10]):
+                    report = self.assertProblems(text_with(field, number), ("invalid_value", path, ids))
+                    self.assertIn("too small", report.problems[0].message)
+        for field in ("junction_capacitance_farad", "conductance_siemens_per_meter"):
+            for number in ("0", "0.0", "-0.0", "-0", "0e-999999999", "2.5e-324"):
+                with self.subTest(field, number=number):
+                    self.assertProblems(text_with(field, number))
 
     def test_several_problems_are_reported_together_in_document_order(self):
         document = every_kind()
@@ -651,6 +780,75 @@ class Checking(unittest.TestCase):
         document["couplings"].append({"id": "k3", "inductors": ["l2", "l1"], "coefficient": 0.1})
         self.assertProblems(document, ("invalid_value", "/couplings/0/coefficient", ["k1"]),
                             ("duplicate_coupling", "/couplings/2/inductors", ["k3", "k1", "l2", "l1"]))
+
+    def test_a_faulty_coupling_hides_no_impossible_group_of_others(self):
+        """A group is only left out when the faulty coupling may lie between two of its inductors."""
+        impossible = every_kind()
+        impossible["elements"] += [
+            {"id": f"x{i}", "kind": "inductor", "nodes": ["a", "ground"], "inductance_henry": 1e-9} for i in range(4)
+        ]
+        impossible["couplings"] = [
+            {"id": f"k{i}{j}", "inductors": [f"x{i}", f"x{j}"], "coefficient": -0.6} for i, j in ((0, 1), (0, 2), (1, 2))
+        ]
+        group = ("unphysical_couplings", "/couplings", ["k01", "k02", "k12"])
+        self.assertProblems(impossible, group)
+        for inductors, coefficient, problem, certain in (
+            (["l1", "l2"], "x", ("wrong_type", "/coefficient", ["k"]), True),
+            (["l1", "x0"], 0, ("invalid_value", "/coefficient", ["k"]), True),
+            (["l1", "l9"], 0.1, ("unknown_inductor", "/inductors/1", ["k", "l9"]), True),
+            (["x1", "x0"], 0.1, ("duplicate_coupling", "/inductors", ["k", "k01", "x1", "x0"]), False),
+            (["x0", "l9"], 0.1, ("unknown_inductor", "/inductors/1", ["k", "l9"]), False),
+            (["l8", "l9"], 0.1, ("unknown_inductor", "/inductors/0", ["k", "l8"]), False),
+            (["l1"], 0.1, ("wrong_shape", "/inductors", ["k"]), False),
+        ):
+            document = deepcopy(impossible)
+            document["couplings"].append({"id": "k", "inductors": inductors, "coefficient": coefficient})
+            code, field, ids = problem
+            expected = [(code, "/couplings/3" + field, ids)]
+            if inductors == ["l8", "l9"]:
+                expected.append(("unknown_inductor", "/couplings/3/inductors/1", ["k", "l9"]))
+            with self.subTest(inductors, coefficient=coefficient):
+                self.assertProblems(document, *expected, *([group] if certain else []))
+        impossible["couplings"].append(5)
+        self.assertProblems(impossible, ("wrong_type", "/couplings/3", []))
+
+    def test_each_line_matrix_is_judged_on_its_own(self):
+        negative = matrix(2, -1)
+        resistance = ("invalid_value", "/elements/6/resistance_ohm_per_meter", ["t1"])
+        for change, problem in (
+            (put([[1e-10]], "elements", T, "capacitance_farad_per_meter"),
+             ("wrong_shape", "/elements/6/capacitance_farad_per_meter", ["t1"])),
+            (put("x", "elements", T, "inductance_henry_per_meter", 0, 0),
+             ("wrong_type", "/elements/6/inductance_henry_per_meter/0/0", ["t1"])),
+            (without("elements", T, "conductance_siemens_per_meter"),
+             ("missing_field", "/elements/6/conductance_siemens_per_meter", ["t1"])),
+            (put(["c"], "elements", T, "tail_nodes"), ("wrong_shape", "/elements/6/tail_nodes", ["t1"])),
+        ):
+            document = changed(changed(every_kind(), change), element(T, resistance_ohm_per_meter=negative))
+            with self.subTest(problem[0], path=problem[1]):
+                self.assertProblems(document, problem, resistance)
+
+    def test_one_faulty_entry_hides_no_other_fault_of_a_matrix(self):
+        place = "/elements/7/maxwell_capacitance_farad"
+        entries = [[2e-13, None, -1e-14], [-1e-13, 2e-13, 0], [0, 0, 2e-13]]
+        change = element(N, nodes=["a", "b", "c"], maxwell_capacitance_farad=entries)
+        self.assertProblems(changed(every_kind(), change),
+                            ("wrong_type", f"{place}/0/1", ["n1"]), ("not_symmetric", place, ["n1"]))
+        self.assertProblems(changed(every_kind(), element(N, maxwell_capacitance_farad=[[2e-13, "x"], [0]])),
+                            ("wrong_shape", place, ["n1"]), ("wrong_type", f"{place}/0/1", ["n1"]))
+
+    def test_an_element_without_a_known_kind_still_needs_an_id(self):
+        for fields, code in (({}, "missing_field"), ({"kind": "memristor"}, "unknown_kind"), ({"kind": 5}, "wrong_type")):
+            document = changed(every_kind(), lambda document: document["elements"].append(fields))
+            expected = [(code, "/elements/8/kind", []), ("missing_field", "/elements/8/id", [])]
+            with self.subTest(code):
+                self.assertProblems(document, *(reversed(expected) if code == "missing_field" else expected))
+
+    def test_symmetry_is_judged_by_the_floats_that_are_used(self):
+        """Both entries become the same float, whichever way they are written."""
+        text = json.dumps(changed(every_kind(), element(N, maxwell_capacitance_farad=[[2, 7], [8, 2]])))
+        for first, second in (("9007199254740993", "9007199254740992"), ("0.1", "0.10000000000000000001")):
+            self.assertProblems(text.replace("[[2, 7], [8, 2]]", f"[[2, {first}], [{second}, 2]]"))
 
     def test_an_unreadable_list_hides_no_other_problem_and_invents_none(self):
         for field, change, path, ids in (
@@ -852,6 +1050,12 @@ print(json.dumps([outcomes, *seen, len(reached), len(written)]))
         self.assertEqual(error.evidence["problem_count"], 1)
         self.assertEqual(error.evidence["problems"][0]["code"], "invalid_value")
 
+    def test_error_text_names_what_the_first_problem_is_about(self):
+        """A traceback shows no ``ids``, so the text adds those that the message leaves out."""
+        self.assertIn("alone does not count (ids: 'b', 'a')", str(refusal(series_capacitor())))
+        text = str(refusal(changed(every_kind(), put("B", "elements", R, "nodes", 1))))
+        self.assertTrue(text.endswith("'r1' refers to node 'B', which is not listed"), text)
+
     def test_long_id_list_is_cut_and_its_length_stated(self):
         document = every_kind()
         names = [f"n{i}" for i in range(500)]
@@ -953,8 +1157,53 @@ print(json.dumps([outcomes, *seen, len(reached), len(written)]))
                 self.assertEqual(stores_positive_energy(couplings), expected)
                 answers.append(expected)
         self.assertTrue(20 < sum(answers) < 80)
-        # Three inductors that repel each other equally store exactly no energy at -1/2.
+        # Three inductors that oppose each other equally store exactly no energy at -1/2.
         self.assertFalse(stores_positive_energy([("a", "b", -0.5), ("b", "c", -0.5), ("a", "c", -0.5)]))
+
+    def test_coupled_inductors_within_rounding_of_impossible_are_refused_in_any_order(self):
+        def exact_determinant(ab, ac, bc):
+            ab, ac, bc = map(Fraction, (ab, ac, bc))
+            return 1 + 2 * ab * ac * bc - ab**2 - ac**2 - bc**2
+
+        impossible = (-0.500000000000001, -0.49999999999999983, -0.4999999999999992)
+        possible = tuple(coefficient + 5e-13 for coefficient in impossible)
+        self.assertLess(exact_determinant(*impossible), 0)
+        self.assertGreater(exact_determinant(*possible), 0)
+        for coefficients, expected in ((impossible, False), (possible, True)):
+            named = list(zip(("a", "a", "b"), ("b", "c", "c"), coefficients))
+            for couplings in permutations(named):
+                self.assertEqual(stores_positive_energy(couplings), expected)
+        # Two inductors alone may have any coefficient between -1 and 1.
+        self.assertProblems(changed(every_kind(), put(
+            [{"id": "k1", "inductors": ["l1", "l2"], "coefficient": 1 - 2**-53}], "couplings")))
+
+    def test_no_impossible_set_of_inductors_passes_by_rounding(self):
+        """Compare sets whose smallest eigenvalue is almost 0 with exact arithmetic."""
+        def is_possible(matrix):
+            rows = [[Fraction(value) for value in row] for row in matrix.tolist()]
+            for pivot, row in enumerate(rows):
+                if row[pivot] <= 0:
+                    return False
+                for other in rows[pivot + 1:]:
+                    factor = other[pivot] / row[pivot]
+                    other[:] = [value - factor * above for value, above in zip(other, row)]
+            return True
+
+        random = np.random.default_rng(76)
+        impossible = 0
+        for few_partners in (16, 1):  # the second value sends most of the matrix to the dense part
+            for _ in range(300):
+                size = random.integers(3, 8)
+                couplings = np.triu(random.uniform(-1, 1, (size, size)), 1)
+                couplings /= -np.linalg.eigvalsh(couplings + couplings.T)[0] * (1 + 2.0**-52)
+                if np.abs(couplings).max() >= 1:
+                    continue
+                named = [(f"l{i}", f"l{j}", couplings[i, j]) for i, j in zip(*np.triu_indices(size, 1))]
+                if not is_possible(np.eye(size) + couplings + couplings.T):
+                    impossible += 1
+                    with mock.patch("scnsim.input_package.coupled_energy._FEW_PARTNERS", few_partners):
+                        self.assertFalse(stores_positive_energy(named))
+        self.assertGreater(impossible, 100)
 
     def test_legal_names_never_collide_inside_the_plan(self):
         """A node, element and Port may share a name, also with ids that SCNSim makes itself."""

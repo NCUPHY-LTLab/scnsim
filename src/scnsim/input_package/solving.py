@@ -151,8 +151,9 @@ def _two_terminal_component(element: JsonObject) -> ComponentInstance:
 
 def _result_document(document: JsonObject, input_id: str, scattering: MatrixView) -> dict[str, object]:
     """Describe the solved S matrix, after confirming that it answers this document."""
+    # The result states the impedance that was used, which is the float nearest to the written one.
     ports = [
-        {"id": port["id"], "reference_impedance_ohm": port["reference_impedance_ohm"]}
+        {"id": port["id"], "reference_impedance_ohm": float(port["reference_impedance_ohm"])}
         for port in document["ports"]
     ]
     frequencies = scattering.frequencies.to("hertz").magnitude

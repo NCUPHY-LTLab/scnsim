@@ -36,15 +36,22 @@ def line_rlgc(matrices: Mapping[str, Sequence[Sequence[float]]]) -> RLGC:
 
 
 def matrix_refusals(matrices: Mapping[str, Sequence[Sequence[float]]]) -> dict[str, str]:
-    """Return why SCNSim refuses each matrix, by document field; empty when it accepts the line."""
-    if _refusal(matrices) is None:
+    """Return why SCNSim refuses each matrix, by document field; empty when it accepts them all.
+
+    Some of the four matrices may be left out, and they need not have the same size.
+    """
+    if len(matrices) == len(LINE_MATRICES) and _refusal(matrices) is None:
         return {}
-    # RLGC names only the first fault, so ask again about each matrix beside three harmless ones.
-    count = len(matrices["capacitance_farad_per_meter"])
-    zero, identity = np.zeros((count, count)), np.eye(count)
-    harmless = dict(zip(LINE_MATRICES, (zero, identity, zero, identity)))
-    refusals = {field: _refusal({**harmless, field: matrices[field]}) for field in LINE_MATRICES}
-    return {field: reason for field, reason in refusals.items() if reason is not None}
+    # RLGC names only the first fault and has no rule that compares two matrices, so ask about
+    # each matrix beside three harmless ones.
+    refusals = {}
+    for field, rows in matrices.items():
+        zero, identity = np.zeros((len(rows), len(rows))), np.eye(len(rows))
+        harmless = dict(zip(LINE_MATRICES, (zero, identity, zero, identity)))
+        reason = _refusal({**harmless, field: rows})
+        if reason is not None:
+            refusals[field] = reason
+    return refusals
 
 
 def conductor_names(count: int) -> tuple[str, ...]:
