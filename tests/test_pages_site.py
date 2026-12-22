@@ -53,16 +53,21 @@ class PagesAskrVendorTests(unittest.TestCase):
         if old_layout:
             extension = destination / "_extension.yml"
             text = extension.read_text(encoding="utf-8")
-            self.assertIn("version: 0.13.3\n", text)
+            version = f"version: {pages_site.ASKR_VERSION}\n"
+            self.assertIn(version, text)
             extension.write_text(
-                text.replace("version: 0.13.3\n", "version: 0.12.1\n", 1),
+                text.replace(version, "version: 0.12.1\n", 1),
                 encoding="utf-8",
             )
             for name in ("chart-view.lua", "chart-viewer.css", "chart-viewer.js", "copy-controls.html"):
                 (destination / name).unlink()
             fixture = Path(__file__).parent / "fixtures/pages/askr-0.12.1-math-copy.html"
             shutil.copyfile(fixture, destination / "math-copy.html")
-            self.assertEqual(len([path for path in destination.rglob("*") if path.is_file()]), 40)
+            # Four files are newer than that layout and one is retired.
+            self.assertEqual(
+                len([path for path in destination.rglob("*") if path.is_file()]),
+                pages_site.ASKR_FILES - 3,
+            )
             self.assertEqual(
                 hashlib.sha256((destination / "math-copy.html").read_bytes()).hexdigest(),
                 pages_site.RETIRED_MATH_COPY_SHA256,
@@ -82,20 +87,24 @@ class PagesAskrVendorTests(unittest.TestCase):
             source, vendor, CATALOG, "1.0.0 dev", SOURCE_SHA, PUBLICATION_SHA
         )
 
-    def test_official_v0133_manifest_is_43_files(self) -> None:
+    def test_vendor_is_the_reviewed_release(self) -> None:
         rows = [path for path in ASKR_VENDOR.rglob("*") if path.is_file()]
-        self.assertEqual(len(rows), 43)
+        self.assertEqual(len(rows), pages_site.ASKR_FILES)
+        self.assertIn(
+            f"version: {pages_site.ASKR_VERSION}\n",
+            (ASKR_VENDOR / "_extension.yml").read_text(encoding="utf-8"),
+        )
         self.assertEqual(pages_site._vendor_digest(ASKR_VENDOR), pages_site.ASKR_SHA256)
 
-    def test_prepare_overlays_empty_exact_older40_and_older25_destinations(self) -> None:
-        for destination_kind in ("empty", "exact", "older40", "older25"):
+    def test_prepare_overlays_empty_exact_older_and_partial_destinations(self) -> None:
+        for destination_kind in ("empty", "exact", "older", "partial"):
             with self.subTest(destination=destination_kind), tempfile.TemporaryDirectory() as temp:
                 source = self._source(Path(temp))
                 if destination_kind == "exact":
                     self._install_destination(source)
-                elif destination_kind == "older40":
+                elif destination_kind == "older":
                     self._install_destination(source, old_layout=True)
-                elif destination_kind == "older25":
+                elif destination_kind == "partial":
                     self._install_destination(source, subset_size=25)
                 self._prepare(source)
                 destination = source / "_extensions" / "arfiligol" / "askr"

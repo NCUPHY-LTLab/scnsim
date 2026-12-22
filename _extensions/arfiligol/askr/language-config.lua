@@ -14,6 +14,16 @@ local function scalar(value)
   return nil
 end
 
+local function language_code(value)
+  local code = scalar(value)
+  if code and code:match('^%.%./') then
+    -- Quarto may treat a BCP 47 code matching an existing directory as a
+    -- resource path while resolving metadata. Recover the final tag segment.
+    code = code:match('([^/]+)$') or code
+  end
+  return code
+end
+
 local function escape(value)
   return value:gsub('&', '&amp;')
     :gsub('<', '&lt;')
@@ -43,9 +53,13 @@ function Pandoc(doc)
   if type(languages) ~= 'table' or languages.t ~= nil then
     fail('askr.languages: use a mapping with current and items.')
   end
-  local current = scalar(languages.current)
+  local current = language_code(languages.current)
   if not current or current == '' then
     fail('askr.languages.current: expected a nonempty scalar language code.')
+  end
+  local pairing = scalar(languages.pairing)
+  if pairing ~= nil and pairing ~= 'same-path' then
+    fail('askr.languages.pairing: expected same-path when configured.')
   end
   if pandoc.utils.type(languages.items) ~= 'List' then
     fail('askr.languages.items: expected a list of {code, label, href} mappings.')
@@ -59,7 +73,7 @@ function Pandoc(doc)
     if type(item) ~= 'table' or item.t ~= nil then
       fail('askr.languages.items: each entry must be a mapping.')
     end
-    local code, label, href = scalar(item.code), scalar(item.label), scalar(item.href)
+    local code, label, href = language_code(item.code), scalar(item.label), scalar(item.href)
     if not code or code == '' then
       fail('askr.languages.items: each code must be a nonempty scalar.')
     end
@@ -86,7 +100,8 @@ function Pandoc(doc)
     local current_attrs = is_current and ' class="dropdown-item active" aria-current="true"' or ' class="dropdown-item"'
     local marker = is_current and
       '<span class="askr-language-check" aria-hidden="true">✓</span><span class="visually-hidden">Current</span>' or ''
-    links[#links + 1] = '<li><a' .. current_attrs ..
+    local pairing_attr = pairing == 'same-path' and ' data-askr-language-pair="same-path"' or ''
+    links[#links + 1] = '<li><a' .. current_attrs .. pairing_attr ..
       ' href="' .. escape(entry.href) .. '" lang="' .. escape(entry.code) ..
       '" hreflang="' .. escape(entry.code) .. '">' ..
       '<span class="askr-language-label">' .. escape(entry.label) .. '</span>' ..
