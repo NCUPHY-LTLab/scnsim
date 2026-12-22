@@ -16,6 +16,7 @@ These public source paths are known from `_quarto.yml` project.render plus READM
 - [`docs/contracts/workspace-evidence-v4.qmd`](../../contracts/workspace-evidence-v4.qmd)
 - [`docs/contribute.qmd`](../../contribute.qmd)
 - [`docs/guides/benchmark.qmd`](../../guides/benchmark.qmd)
+- [`docs/guides/input-packages.qmd`](../../guides/input-packages.qmd)
 - [`docs/implementation/benchmark-and-backends.qmd`](../../implementation/benchmark-and-backends.qmd)
 - [`docs/implementation/canonical-identities-and-schemas.qmd`](../../implementation/canonical-identities-and-schemas.qmd)
 - [`docs/implementation/catalog-and-runtime-identity.qmd`](../../implementation/catalog-and-runtime-identity.qmd)
@@ -105,7 +106,7 @@ These public source paths are known from `_quarto.yml` project.render plus READM
 
 ## Source provenance
 
-- `_quarto.yml` — SHA-256 `be9997867333e2051e749a65e121adf37ed0c278215d31172e931b2136bf8a04`
+- `_quarto.yml` — SHA-256 `08cd6e15e679141b683926370d5a7a0c3bbc47dc448b1a999d5343f06f51fcf2`
 - `docs/agent-catalogue-cases.json` — SHA-256 `c146a25660e891e4dfa68c1a9cb5433980f8c3e5090bb25c73cfe1bcb503bb8c`
 - `docs/agent-usage-inventory.json` — SHA-256 `a95b63fd8736f60d92336d56b3be933d8d06d232280abce27aec5846586f885d`
-- `scripts/generate_agent_catalogue.py` — SHA-256 `efa13ef32ced0e59aa986df08af076d810f6244ae4e8e0f26be1c800a18021b0`
+- `scripts/generate_agent_catalogue.py` — SHA-256 `22252faed99be61a0c600aedb3450b0fef791a6d0f5da9ced7a6ab719c667ef8`

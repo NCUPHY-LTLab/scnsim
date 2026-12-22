@@ -43,3 +43,19 @@ The component fixture declares two symmetric SQUID components in parallel with g
 3. Replace the mutual-inductance graph with three 1 nH inductors and pairwise coefficients 0.9, 0.9, and -0.9. Because the complete inductance matrix is not positive definite, the component declaration must raise `SCNSimError`.
 
 These component-factory and branch-expansion tests do not run a nonlinear or harmonic-balance simulation. Source: [`test_component_models.py`](test_component_models.py).
+
+## How input packages are checked
+
+An [input package](../docs/guides/input-packages.qmd) is a circuit and its frequencies in one JSON file. Three published examples cover two Ports with different impedances, a three-Port bridge with a mutual inductance and Ports out of alphabetical order, and a lossless line.
+
+1. Solve each example and compare every complex entry of S with an independent NumPy calculation that reads the same JSON and does not import SCNSim. The two lumped circuits must agree to 1e-10. The line, solved with 200 sections, must agree with the exact line to 1e-4.
+2. Repeat the independent calculation with a deliberate mistake: swapped Ports, the opposite coupling sign, a wrong impedance, or the opposite phase convention. Each one must move S by more than 0.1, so the examples would reveal it.
+3. Make one small change to a valid package for each problem code. `check_input_package` must refuse it with that problem alone, at the right path and with the right names.
+4. Check hostile files: deep nesting, numbers too large or too small to represent, unusual characters and very long names. Each refusal must be plain data that can be written as JSON, with at most 3,000 bytes for each problem.
+5. Use names that look like code, paths, addresses and format strings, and watch every file, process, import and network event of Python while the package is checked and solved. No name may reach one of these events, no file may be written and no connection opened.
+6. Calculate the `input_id` of the examples and compare it with fixed values on every platform. Changing any value, node, order or frequency must change it, and formatting the file differently must not.
+7. Replace the file after the check. The content that was checked must still be the one that is solved. A file with another `input_id` than expected must be refused.
+8. Put two independent problems into one package. Both must be reported.
+9. Compare coupled inductors that are almost impossible with exact arithmetic. No impossible set may pass because of rounding.
+
+Source: [`test_input_package.py`](test_input_package.py).

@@ -1,0 +1,399 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:scnsim:schema:circuit-v1",
+  "title": "SCNSim circuit document, version 1",
+  "description": "The content of an input package: one circuit and its frequencies as plain data, in SI units. This schema covers field names, types and ranges. scnsim.check_input_package also finds what a schema cannot express: repeated fields, names that are used twice or not listed, matrix sizes and symmetry, missing paths to ground and impossible couplings.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "format",
+    "version",
+    "name",
+    "nodes",
+    "elements",
+    "couplings",
+    "ports",
+    "frequencies_hertz"
+  ],
+  "properties": {
+    "format": {
+      "const": "scnsim.circuit"
+    },
+    "version": {
+      "const": 1
+    },
+    "name": {
+      "$ref": "#/$defs/name"
+    },
+    "nodes": {
+      "type": "array",
+      "description": "Every node except ground, which always exists and is not listed.",
+      "uniqueItems": true,
+      "items": {
+        "allOf": [
+          {
+            "$ref": "#/$defs/name"
+          },
+          {
+            "not": {
+              "const": "ground"
+            }
+          }
+        ]
+      }
+    },
+    "elements": {
+      "type": "array",
+      "items": {
+        "oneOf": [
+          {
+            "$ref": "#/$defs/resistor"
+          },
+          {
+            "$ref": "#/$defs/capacitor"
+          },
+          {
+            "$ref": "#/$defs/inductor"
+          },
+          {
+            "$ref": "#/$defs/josephsonJunction"
+          },
+          {
+            "$ref": "#/$defs/transmissionLine"
+          },
+          {
+            "$ref": "#/$defs/capacitanceNetwork"
+          }
+        ]
+      }
+    },
+    "couplings": {
+      "type": "array",
+      "description": "Mutual inductances; an empty list when there are none.",
+      "items": {
+        "$ref": "#/$defs/coupling"
+      }
+    },
+    "ports": {
+      "type": "array",
+      "description": "The order of this list is the order of the S matrix.",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/port"
+      }
+    },
+    "frequencies_hertz": {
+      "type": "array",
+      "description": "Every frequency to solve, in the order wanted in the result.",
+      "minItems": 1,
+      "items": {
+        "type": "number",
+        "exclusiveMinimum": 0
+      }
+    }
+  },
+  "$defs": {
+    "name": {
+      "type": "string",
+      "description": "Nonempty text in Unicode normal form NFC, without control characters, '/' or '\\'.",
+      "minLength": 1,
+      "not": {
+        "pattern": "[\\u0000-\\u001f\\u007f/\\\\]"
+      }
+    },
+    "nodeReference": {
+      "type": "string",
+      "description": "A listed node, or ground."
+    },
+    "matrix": {
+      "type": "array",
+      "description": "Rows of a symmetric square matrix.",
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "number"
+        }
+      }
+    },
+    "resistor": {
+      "type": "object",
+      "description": "A resistor.",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "kind",
+        "nodes",
+        "resistance_ohm"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/name"
+        },
+        "kind": {
+          "const": "resistor"
+        },
+        "nodes": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": {
+            "$ref": "#/$defs/nodeReference"
+          }
+        },
+        "resistance_ohm": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        }
+      }
+    },
+    "capacitor": {
+      "type": "object",
+      "description": "A capacitor.",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "kind",
+        "nodes",
+        "capacitance_farad"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/name"
+        },
+        "kind": {
+          "const": "capacitor"
+        },
+        "nodes": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": {
+            "$ref": "#/$defs/nodeReference"
+          }
+        },
+        "capacitance_farad": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        }
+      }
+    },
+    "inductor": {
+      "type": "object",
+      "description": "An inductor.",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "kind",
+        "nodes",
+        "inductance_henry"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/name"
+        },
+        "kind": {
+          "const": "inductor"
+        },
+        "nodes": {
+          "type": "array",
+          "description": "The first node is the positive end, which sets the sign of couplings.",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": {
+            "$ref": "#/$defs/nodeReference"
+          }
+        },
+        "inductance_henry": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        }
+      }
+    },
+    "josephsonJunction": {
+      "type": "object",
+      "description": "A Josephson junction, solved as the fixed inductance it has for a vanishing signal.",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "kind",
+        "nodes",
+        "josephson_inductance_henry",
+        "junction_capacitance_farad"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/name"
+        },
+        "kind": {
+          "const": "josephson_junction"
+        },
+        "nodes": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": {
+            "$ref": "#/$defs/nodeReference"
+          }
+        },
+        "josephson_inductance_henry": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "junction_capacitance_farad": {
+          "type": "number",
+          "minimum": 0
+        }
+      }
+    },
+    "transmissionLine": {
+      "type": "object",
+      "description": "A uniform line of one or more conductors above ground, solved as a chain of lumped sections.",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "kind",
+        "head_nodes",
+        "tail_nodes",
+        "length_meter",
+        "sections",
+        "resistance_ohm_per_meter",
+        "inductance_henry_per_meter",
+        "conductance_siemens_per_meter",
+        "capacitance_farad_per_meter"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/name"
+        },
+        "kind": {
+          "const": "transmission_line"
+        },
+        "head_nodes": {
+          "type": "array",
+          "description": "One node for each conductor, in the order of the matrix rows.",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/nodeReference"
+          }
+        },
+        "tail_nodes": {
+          "type": "array",
+          "description": "The other end of each conductor, in the same order.",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/nodeReference"
+          }
+        },
+        "length_meter": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "sections": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "resistance_ohm_per_meter": {
+          "$ref": "#/$defs/matrix"
+        },
+        "inductance_henry_per_meter": {
+          "$ref": "#/$defs/matrix"
+        },
+        "conductance_siemens_per_meter": {
+          "$ref": "#/$defs/matrix"
+        },
+        "capacitance_farad_per_meter": {
+          "$ref": "#/$defs/matrix"
+        }
+      }
+    },
+    "capacitanceNetwork": {
+      "type": "object",
+      "description": "Capacitances among two or more nodes.",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "kind",
+        "nodes",
+        "maxwell_capacitance_farad"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/name"
+        },
+        "kind": {
+          "const": "capacitance_network"
+        },
+        "nodes": {
+          "type": "array",
+          "description": "The nodes in the order of the matrix rows.",
+          "minItems": 2,
+          "items": {
+            "$ref": "#/$defs/nodeReference"
+          }
+        },
+        "maxwell_capacitance_farad": {
+          "$ref": "#/$defs/matrix",
+          "description": "The full Maxwell capacitance matrix against ground: positive diagonal, and minus the mutual capacitance elsewhere."
+        }
+      }
+    },
+    "coupling": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "inductors",
+        "coefficient"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/name"
+        },
+        "inductors": {
+          "type": "array",
+          "description": "The ids of two different inductors.",
+          "minItems": 2,
+          "maxItems": 2,
+          "uniqueItems": true,
+          "items": {
+            "type": "string"
+          }
+        },
+        "coefficient": {
+          "type": "number",
+          "description": "Positive when currents into the first node of both inductors support each other.",
+          "exclusiveMinimum": -1,
+          "exclusiveMaximum": 1,
+          "not": {
+            "const": 0
+          }
+        }
+      }
+    },
+    "port": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "node",
+        "reference_impedance_ohm"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/name"
+        },
+        "node": {
+          "type": "string",
+          "description": "A listed node; ground is not allowed, and each node has at most one Port.",
+          "not": {
+            "const": "ground"
+          }
+        },
+        "reference_impedance_ohm": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        }
+      }
+    }
+  }
+}

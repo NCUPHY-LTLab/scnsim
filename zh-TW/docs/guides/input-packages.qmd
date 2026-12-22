@@ -1,0 +1,198 @@
+---
+title: "輸入包"
+subtitle: "檢查來自任何電腦的電路檔案，看它的規模，再求解"
+lang: zh-TW
+toc-depth: 2
+sidebar: guides
+---
+
+輸入包是一個 JSON 檔案，裡面有一個電路和要求解的頻率。當電路在一台電腦上準備、在另一台求解，或是程式需要保存與核准電路、又不想執行隨電路附上的 Python 時，就用輸入包。
+
+如果準備和求解都在同一個 Python 程式裡，請直接使用 `CircuitPlan`。它還提供參數、掃描、靈敏度與最佳化。
+
+## 檢查並求解一個輸入包
+
+這個輸入包描述兩個參考阻抗不同的埠（Port）。20 Ω 電阻與 2 nH 電感串聯在兩個埠之間，兩者之後各有一顆電容接地。
+
+{{< include ../../_generated/canonical-code/docs/guides/input-packages.qmd/block-001.qmd >}}
+
+檢查檔案、看它的規模，再求解：
+
+{{< include ../../_generated/canonical-code/docs/guides/input-packages.qmd/block-002.qmd >}}
+
+只有檔案沒有問題時才會得到 `package`。它保留檢查過的內容，不會再讀一次檔案，所以之後把檔案換掉，也不會改變求解的內容。`result` 是可以直接交給 `json.dumps` 的字典。以下縮短了數字：
+
+{{< include ../../_generated/canonical-code/docs/guides/input-packages.qmd/block-003.qmd >}}
+
+## 讀取結果
+
+`s_real[f][i][j]` 與 `s_imag[f][i][j]` 屬於頻率 `f`、**輸出**埠 `i` 與**輸入**埠 `j`。兩個埠軸都依照 `ports` 清單的順序，也就是輸入包裡的順序。
+
+{{< include ../../_generated/canonical-code/docs/guides/input-packages.qmd/block-004.qmd >}}
+
+::: {.callout-important}
+## 許多微波工具的相位正負號相反
+
+SCNSim 使用的時間相依是 $e^{-i\omega t}$，所以延遲會增加正的相位。許多微波工具以及它們寫出的 Touchstone 檔使用 $e^{+j\omega t}$。與它們交換資料時，請對 S 取共軛複數。兩種慣例的大小相同，所以只看 $|S|$ 的圖不會發現弄錯。
+:::
+
+這裡的波是功率波（Power wave），每個埠各有一個實數參考阻抗，定義見[模擬慣例](../concepts/simulation-conventions.qmd)。
+
+## 求解別人提供的檔案
+
+請依照這個順序：
+
+1. **先取得一份已寫完、只有你的程式能更改的副本，再限制它的大小。** 我們建議 1 MB。別人的檔案在你量過大小之後仍可能變大。
+2. **檢查時傳入 `expected_input_id`，** 也就是當初核准的輸入包的 `input_id`。內容不同的檔案會被拒絕。
+3. **把 `package.size` 與你自己的上限相比。**
+4. **求解。**
+
+{{< include ../../_generated/canonical-code/docs/guides/input-packages.qmd/block-005.qmd >}}
+
+SCNSim 沒有內建上限，因為合適的數值取決於你的機器。只限制檔案大小不夠：`"sections": 1000000000` 是合法的，而且只要幾個字元，但求解這條傳輸線會耗盡任何電腦的記憶體。請比較每一項數量，因為任何一項都可能單獨變得很大：
+
+| 數量 | 意義 |
+|---|---|
+| `nodes` | `ground` 以外的節點 |
+| `elements` | 元件 |
+| `couplings` | 互感 |
+| `line_sections` | 所有傳輸線的總段數 |
+| `max_line_conductors` | 導體最多的那條傳輸線有幾條導體 |
+| `ports` | 埠 |
+| `frequencies` | 頻率點 |
+| `s_values` | 結果裡複數值的個數：埠數 × 埠數 × 頻率點數 |
+
+範例裡的上限是起始值。在一台忙碌的 Linux 電腦上，接近其中單獨一項上限的電路，大約花半分鐘以內，記憶體不到 1 GiB。同時接近好幾項時可能久得多：同樣 2,000 段，四條導體花的時間是一條導體的好幾倍。
+
+限制檔案大小是為了保護檢查本身。我們在 1 MB 能造出最刁難的檔案，檢查花了 0.3 秒與 120 MB 記憶體；到了 10 MB，一份讓 30,000 個電感隨機互相耦合的檔案花了 4 秒與超過 6 GB。含 500 個元件與 10,001 個頻率點的電路約需 0.3 MB。
+
+**輸入包只是資料。** 裡面的內容不會被執行，名稱也不會被當成檔案、位址或指令。求解時會讀取 SCNSim 與相依套件自己的檔案，但不寫入任何檔案，也不開啟網路連線。
+
+**名稱只是標籤。** 名稱可以含有 `..`、引號、HTML 或改變文字方向的字元，而錯誤與結果會原樣重複它們。在網頁上顯示之前請先跳脫（escape），也不要把名稱當成檔名或路徑。
+
+## 輸入包被拒絕時
+
+`check_input_package` 一次找出所有能各自判斷的問題，過程中不求解電路，也不載入 JAX。找到的問題合在一個 `InputPackageError` 裡引發：`error.problems` 是問題清單，`error.to_dict()` 把整份拒絕紀錄轉成可寫入 JSON 的純資料。
+
+有些檢查需要一整組數值：一組相連的互感、一個傳輸線矩陣，或整個電路的接地路徑。這種檢查要等那一組都讀得懂才會進行。在那之前，檔案會因為讀不懂的值而被拒絕，所以改好之後可能會出現另一個問題。
+
+每個問題有四個部分：
+
+{{< include ../../_generated/canonical-code/docs/guides/input-packages.qmd/block-006.qmd >}}
+
+`path` 是 JSON Pointer，清單的項目從 0 開始數。請讓程式依 `code` 與 `path` 判斷；`message` 的文字可能在之後的版本改進。
+
+| 主題 | 代碼 |
+|---|---|
+| 格式 | `invalid_json`、`unknown_format`、`unsupported_version`、`unknown_field`、`missing_field`、`wrong_type`、`unknown_kind` |
+| 名稱 | `invalid_name`、`reserved_name`、`duplicate_id` |
+| 數值 | `invalid_value`、`wrong_shape`、`not_symmetric`、`unphysical_couplings` |
+| 接線 | `unknown_node`、`unconnected_node`、`shorted_element`、`no_path_to_ground`、`unknown_inductor`、`duplicate_coupling` |
+| 埠與頻率 | `no_ports`、`shared_port_node`、`no_frequencies` |
+| 識別碼 | `input_id_mismatch` |
+
+- `invalid_json` 也用來標出同一個物件裡寫了兩次的欄位。
+- `wrong_type` 是 JSON 型別不對，`invalid_value` 是數字超出允許範圍。任何被動傳輸線都不可能有的矩陣，也算 `invalid_value`。
+- `wrong_shape` 是清單或矩陣的大小不對。
+- `unphysical_couplings` 表示每個互感單獨看都允許，合起來卻會讓儲能變成負的，或是太接近這個界限。見[互感](#互感)。
+- `input_id_mismatch` 表示檔案本身合格，但不是你預期的那一份。
+
+不論檔案內容是什麼，錯誤都很小，可以放心保存：
+
+- `problems` 最多列出 `max_problems` 項，沒有指定時是 20；`problem_count` 是全部的數量。
+- `ids` 最多列出 10 個名稱。超過時，`message` 會寫出總數。
+- 引用自檔案的文字太長時會截短，並以 `…[shortened]` 結尾。`path`、`message` 與 `ids` 都是如此。
+- 每個問題寫成 JSON 後最多 3,000 位元組，所以 20 個問題最多 60,000 位元組。
+- 裡面也有 `size`，除非檔案讀不到足以計算數量的程度。
+
+檔案打不開時，引發的是 Python 一般的 `OSError`。合格的輸入包仍可能求解失敗，例如數值太過極端。這時 `solve()` 會引發 `SCNSimError`，不會傳回不完整的結果。
+
+## 撰寫檔案
+
+輸入包的內容是一份**電路文件**：一個 JSON 物件，有以下八個欄位，全部必填。
+
+| 欄位 | 內容 |
+|---|---|
+| `format` | `"scnsim.circuit"` |
+| `version` | `1` |
+| `name` | 電路名稱，結果會原樣帶回 |
+| `nodes` | `ground` 以外的所有節點 |
+| `elements` | 元件，見下一個表 |
+| `couplings` | 互感；沒有時寫空清單 |
+| `ports` | 埠，順序就是 S 矩陣的順序 |
+| `frequencies_hertz` | 要求解的每一個頻率，順序就是結果的順序 |
+
+**單位。** 每個數值都是 JSON 數字，單位是欄位名稱所寫的 SI 單位。`"20 ohm"` 這類文字、`NaN` 與 `Infinity` 都會被拒絕。
+
+**數字。** SCNSim 以最接近的雙精度浮點數計算，大約有 16 位有效數字，結果寫出的也是那個數。太大而無法這樣表示的數字會被拒絕；本身不是 0、卻會變成 0 的數字也會被拒絕，例如 `1e-400`。
+
+**版本。** 第 1 版的欄位就是本頁列出的這些。增加任何欄位都會換新的版本號；只要格式、版本、元件種類或任何一個欄位不認得，SCNSim 就拒絕整份文件。因此不會有文件只被讀懂一部分的情況。
+
+**名稱。** 名稱是任何不空白的文字，但不能含有 `/`、`\` 或控制字元，並且必須是 Unicode 正規形式 NFC（一般鍵盤輸入的就是這種形式）。元件與互感共用一組 id。節點與埠各自有自己的一組，所以埠可以和它的節點同名。
+
+**接地。** 節點 `ground` 永遠存在，不列在 `nodes`。其他每個節點都要能經過元件接到 `ground`，因為節點電壓是相對於它量的。只靠互感相連不算。傳輸線與電容網路以 `ground` 為參考，所以它們的節點視為有接地。SCNSim 不會自動補元件：兩個埠之間只有一顆電容的電路會被拒絕。實際晶片上的每個節點都有對地電容，請把它寫出來。
+
+### 元件
+
+每個元件都有 `id`、`kind`，以及該種類的欄位。
+
+| `kind` | 節點 | 數值 |
+|---|---|---|
+| `resistor` | `nodes`，兩個 | `resistance_ohm` |
+| `capacitor` | `nodes`，兩個 | `capacitance_farad` |
+| `inductor` | `nodes`，兩個，第一個是正端 | `inductance_henry` |
+| `josephson_junction` | `nodes`，兩個 | `josephson_inductance_henry`、`junction_capacitance_farad` |
+| `transmission_line` | `head_nodes` 與 `tail_nodes`，每條導體一個 | `length_meter`、`sections`、`resistance_ohm_per_meter`、`inductance_henry_per_meter`、`conductance_siemens_per_meter`、`capacitance_farad_per_meter` |
+| `capacitance_network` | `nodes`，兩個以上 | `maxwell_capacitance_farad` |
+
+所有單一數值都要大於 0，只有 `junction_capacitance_farad` 可以是 0。
+
+- **Josephson 接面**以固定電感並聯其電容來計算。這是它對極小訊號的線性響應，不包含非線性行為。
+- **傳輸線**的兩個節點清單以相同順序列出導體。四個每公尺欄位都是對稱矩陣，依同一順序寫成列的清單；只有一條導體時，矩陣是 1 乘 1，例如 `[[4e-07]]`。求解時把傳輸線切成 `sections` 段相同的集總電路，段數越多越接近精確的傳輸線。以下方 6 mm 的小例來說，S 與精確解的差異在 20 段時是 2.2e-3，在 200 段時是 2.2e-5。
+- **電容網路**存放以 `ground` 為參考的完整 Maxwell 矩陣，每個節點一列。對角線是該節點所有電容的總和，非對角線是兩個節點之間電容的負值。
+
+### 互感
+
+{{< include ../../_generated/canonical-code/docs/guides/input-packages.qmd/block-007.qmd >}}
+
+一個互感指定兩個電感與一個係數，係數介於 -1 與 1 之間且不為 0。正負以每個電感的第一個節點為準：係數為正，表示同時流入兩個第一節點的電流互相加強。因此把一個電感的兩個節點對調，電路就不同了，即使其中一個節點是 `ground` 也一樣。
+
+三個以上互相耦合的電感，合起來也必須有可能存在：不論電流怎麼流，儲能都要是正的。把 1 放在對角線、係數放在其他位置，這個矩陣的特徵值全部為正時就成立。SCNSim 絕不會因為捨入誤差而接受不可能存在的組合，所以最小特徵值幾乎是 0 的組合即使可能存在，也會被拒絕：三個電感時約小於 1e-15，100 個電感全部兩兩耦合時約小於 2e-12。互感在檔案裡的順序不影響結果。
+
+### 埠與頻率
+
+一個埠有 `id`、`node` 與 `reference_impedance_ohm`。埠位於它的節點與 `ground` 之間，所以節點不能是 `ground` 本身。每個節點最多一個埠。
+
+頻率一律逐點列出，這樣兩個程式絕不會對掃描的頻率點有不同的算法。
+
+## `input_id` 的算法
+
+`input_id` 用來識別輸入包的內容：每一個名稱、節點、數值、互感、埠與頻率，以及每個清單的順序。空白、物件裡欄位的順序，以及數字的寫法（`50`、`50.0` 或 `5e1`）都不影響它。算法是格式第 1 版的一部分，所以在每一台電腦、每一個之後的 SCNSim 版本上都相同。
+
+只有要在沒有 SCNSim 的程式裡計算時，才需要以下步驟。把電路文件依下列規則重寫一次，再對 UTF-8 文字取 SHA-256，寫成 64 個小寫十六進位數字：
+
+1. 每個物件的欄位依英文字母順序寫出，每個清單保持原順序。各部分之間不加空白，結尾不換行。
+2. 文字原樣寫在引號之間，只把 `"` 換成 `\"`，其他字元都不跳脫。
+3. `version` 與 `sections` 寫成十進位的整數。
+4. 其他數字都寫成 16 個小寫十六進位數字的文字：最接近的 IEEE 754 雙精度浮點數的位元，正負號在最前面。兩個數一樣近時，取最後一個位元是 0 的那個。負零寫成零。
+
+例如 20 會變成 `"4034000000000000"`。本頁開頭的輸入包會變成下面這一行，它的 SHA-256 就是結果裡的 `input_id`：
+
+{{< include ../../_generated/canonical-code/docs/guides/input-packages.qmd/block-008.qmd >}}
+
+## 接著使用 Python
+
+`package.load()` 以一般的 SCNSim 物件傳回同一個電路，用來取得結果文件沒有包含的內容。
+
+{{< include ../../_generated/canonical-code/docs/guides/input-packages.qmd/block-009.qmd >}}
+
+## Schema 與測試電路
+
+JSON Schema 隨套件一起安裝，位於 `scnsim/_schemas`：
+
+- [`circuit-v1.schema.json`](../../src/scnsim/_schemas/circuit-v1.schema.json)：輸入包的內容
+- [`scattering-v1.schema.json`](../../src/scnsim/_schemas/scattering-v1.schema.json)：結果文件
+
+編輯器可以用它們在你輸入時標出錯誤。Schema 涵蓋欄位、型別與範圍，但不包括接線、矩陣對稱與重複欄位，所以仍以 `check_input_package` 為準。
+
+[三個範例輸入包](https://github.com/NCUPHY-LTLab/scnsim/tree/develop/examples/input_packages)涵蓋不同的參考阻抗、含互感的三埠電路，以及無損傳輸線。旁邊的 `reference_solution.py` 只用 NumPy 計算它們的 S 矩陣。你可以用它確認自己的程式正確解讀埠的順序、互感的正負、阻抗與相位慣例。

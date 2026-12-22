@@ -28,6 +28,8 @@ class BilingualSiteReadmeTests(unittest.TestCase):
             "identity-common.schema.json",
             "identity-v2.schema.json",
             "identity-v4.schema.json",
+            "circuit-v1.schema.json",
+            "scattering-v1.schema.json",
         ):
             (schemas / name).write_text("{}\n", encoding="utf-8")
 

@@ -167,6 +167,7 @@ from .specs import (
     SParameterTrace,
     TransferZeroSpec,
 )
+from .input_package import InputPackage, InputPackageError, check_input_package
 
 
 # Diagram declarations remain lazy at runtime so numerical consumers do not
@@ -289,6 +290,8 @@ __all__ = [
     "GroundRef",
     "HybridizedPoleSpec",
     "InductiveBranchRef",
+    "InputPackage",
+    "InputPackageError",
     "InvalidCandidatePhysicalParameter",
     "InvalidDiagonalRootHint",
     "InvalidOptimizationSpec",
@@ -389,6 +392,7 @@ __all__ = [
     "WorkspaceCommitIndeterminateError",
     "WorkspaceRecoveryRequiredError",
     "WorkspaceVersioningDowngradeForbidden",
+    "check_input_package",
     "components",
     "load_q2d_rlgc",
     "units",
