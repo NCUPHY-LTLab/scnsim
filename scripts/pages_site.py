@@ -24,7 +24,10 @@ SHA = re.compile(r"[0-9a-f]{40}\Z")
 RELEASE = re.compile(r"(?P<line>\d+\.\d+\.\d+)(?:(?P<alpha>a\d+)|(?P<beta>b\d+))?\Z")
 DEVELOPMENT = re.compile(r"(?P<line>\d+\.\d+\.\d+) dev\Z")
 DEVELOPMENT_SOURCE = re.compile(r"(?P<line>\d+\.\d+\.\d+)(?:a\d+|b\d+|\.dev\d+)?\Z")
-# The 60 unmodified files in the selected Askr v0.23.1 vendor tree.
+# The reviewed, unmodified Askr vendor tree. An Askr update changes these three
+# values together; the tests read them from here.
+ASKR_VERSION = "0.23.1"
+ASKR_FILES = 60
 ASKR_SHA256 = "94053c27cac6b715615b5aba735ee94a92a600238b03ef6deb803e5da49e8d93"
 RETIRED_MATH_COPY_SHA256 = "eef80d12320268417f06f8e567cedde0cd89c419ee990dc8b0623e61a58ef95c"
 
@@ -140,7 +143,7 @@ def _vendor_digest(root: Path) -> str:
         path.relative_to(root).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
         for path in root.rglob("*") if path.is_file()
     }
-    if len(rows) != 60:
+    if len(rows) != ASKR_FILES:
         raise ValueError("Pages Askr vendor does not have the reviewed file set")
     return hashlib.sha256(json.dumps(rows, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
@@ -203,7 +206,7 @@ def _prepare(source: Path, vendor: Path, catalog: dict[str, object], label: str,
     if profile.exists():
         raise ValueError("Pages render profile already exists in exported source")
     if _vendor_digest(vendor) != ASKR_SHA256:
-        raise ValueError("Pages presentation vendor differs from Askr 0.23.1")
+        raise ValueError(f"Pages presentation vendor differs from Askr {ASKR_VERSION}")
     destination = source / "_extensions/arfiligol/askr"
     if destination.exists():
         _regular_tree(destination)
@@ -214,7 +217,7 @@ def _prepare(source: Path, vendor: Path, catalog: dict[str, object], label: str,
             retired_math_copy.unlink()
     shutil.copytree(vendor, destination, dirs_exist_ok=True)
     if _vendor_digest(destination) != ASKR_SHA256:
-        raise ValueError("Pages presentation overlay is not exact Askr 0.13.3")
+        raise ValueError(f"Pages presentation overlay is not exact Askr {ASKR_VERSION}")
     version_url = SITE + _slug(entry) + "/"
     bilingual = (source / 'zh-TW/_quarto.yml').is_file()
     site_url = version_url + ('en/' if bilingual else '')
